@@ -88,7 +88,7 @@ class PoseDecoder(Scaffolding):
 
 	def forward(self, pose, labels, h):
 		labels = labels.permute(0, 2, 1)
-		lab = torch.squeeze(self.decode_labels(labels)).unsqueeze(1)
+		lab = self.decode_labels(labels).squeeze(2).unsqueeze(1)
 		gru_input = torch.cat([pose, lab], dim=2)
 		output, h = self.gru(gru_input, h)
 		pose = self.pose_decoder(output) + pose

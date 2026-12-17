@@ -49,7 +49,7 @@ def __forecast(Seq, requested_n_out, txt="", dim=96):
         n_in=n_in,
         n_out=n_out,
         hidden_units=hidden_units,
-        device=torch.device("cuda"),
+        device=config.device,
         label_dim=label_dim,
         txt=txt,
         model_seed=0,

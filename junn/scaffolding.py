@@ -58,7 +58,7 @@ class Scaffolding(nn.Module):
 
     def load_weights_if_possible(self):
         if isfile(self.get_weights_file(name=self.name)):
-            checkpoint = torch.load(self.get_weights_file(name=self.name))
+            checkpoint = torch.load(self.get_weights_file(name=self.name), map_location='cpu')
             self.load_state_dict(checkpoint['model_state_dict'])
             self.is_weights_loaded = True
             return True
@@ -76,7 +76,7 @@ class Scaffolding(nn.Module):
             loc = dirname(self.get_weights_file())
             fname = join(loc, fname)
         assert isfile(fname), fname
-        checkpoint = torch.load(fname)
+        checkpoint = torch.load(fname, map_location='cpu')
         self.load_state_dict(checkpoint['model_state_dict'])
         self.is_weights_loaded = True
         if self.verbose:

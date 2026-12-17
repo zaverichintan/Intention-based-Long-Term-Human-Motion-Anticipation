@@ -92,10 +92,10 @@ def load_vis_data(action, num_seeds):
 				                                  Wrapper_class=None, Wrapper_fn=None, num_seeds=num_seeds,
 				                                  data_cbc=None)
 			if config.labels_type == 'clustered':
-				Seqs, Labels = eval_mocap_h36.get(action, H36M.H36M_FixedSkeleton, actor='S5',
+				Seqs, Labels = eval_mocap_h36.get(action, H36M.H36M_FixedSkeletonFromRotation, actor='S5',
 				                                  Wrapper_class=None, Wrapper_fn=wrapper_func_h36_clustered, num_seeds=num_seeds, data_cbc=None)
 			elif config.labels_type == 'naive_clustered':
-				Seqs, Labels = eval_mocap_h36.get(action, H36M.H36M_FixedSkeleton, actor='S5',
+				Seqs, Labels = eval_mocap_h36.get(action, H36M.H36M_FixedSkeletonFromRotation, actor='S5',
 				                                  Wrapper_class=None, Wrapper_fn=wrapper_func__h36_naive_cluster,
 				                                  num_seeds=num_seeds, data_cbc=None)
 
@@ -110,11 +110,11 @@ def load_vis_data(action, num_seeds):
 				Seqs, Labels = get_H36M_sequences(ds, n_frames, config.labels_type, num_seeds)
 
 			if config.labels_type == 'clustered':
-				ds = H36M.H36M_FixedSkeleton(actions=[action], remove_global_Rt=True, actors=['S5'])
+				ds = H36M.H36M_FixedSkeletonFromRotation(actions=[action], remove_global_Rt=True, actors=['S5'])
 				Seqs, Labels = get_H36M_sequences(ds, n_frames, config.labels_type, num_seeds)
 
 			elif config.labels_type == 'naive_clustered':
-				ds = H36M.H36M_FixedSkeleton(actions=[action], remove_global_Rt=True, actors=['S5'])
+				ds = H36M.H36M_FixedSkeletonFromRotation(actions=[action], remove_global_Rt=True, actors=['S5'])
 				Seqs, Labels = get_H36M_sequences(ds, n_frames, config.labels_type, num_seeds)
 
 		if config.dataset_type == 'Euler':

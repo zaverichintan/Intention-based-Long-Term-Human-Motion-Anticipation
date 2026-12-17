@@ -75,7 +75,7 @@ class ForecastRNN(Scaffolding):
         if n_out == 0:
             n_out = self.n_out
         _, h = self.encoder(poses)
-        fcinput = torch.zeros((n_batch, n_out, 1)).cuda()
+        fcinput = torch.zeros((n_batch, n_out, 1), device=poses.device)
         o, _ = self.decoder(fcinput, h)
         labels_raw = self.decode_label(o)
         labels = self.sm(labels_raw)

@@ -20,8 +20,8 @@ def load_train_test_data():
 	if config.dataset_name == 'H36M':
 		if config.dataset_type == '3D':
 			config.data_dim = 96
-			ds_train = H36M.H36M_FixedSkeleton(remove_global_Rt=True, actors=['S1', 'S6', 'S7', 'S8', 'S9', 'S11'])
-			ds_test = H36M.H36M_FixedSkeleton(remove_global_Rt=True, actors=['S5'])
+			ds_train = H36M.H36M_FixedSkeletonFromRotation(remove_global_Rt=True, actors=['S1', 'S6', 'S7', 'S8', 'S9', 'S11'])
+			ds_test = H36M.H36M_FixedSkeletonFromRotation(remove_global_Rt=True, actors=['S5'])
 
 			if config.labels_type == 'simplified' or config.labels_type == 'zero':
 				ds_train = H36M.H36M_FixedSkeleton_withSimplifiedActivities(remove_global_Rt=True,

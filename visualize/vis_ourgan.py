@@ -233,7 +233,7 @@ for action in ACTIONS:
 		continue
 
 
-	distance = H36M_EV.calculate_euclidean_distance(Y, Y_hat)
+	distance = H36M_EV.calculate_euclidean_distance.py_func(np.ascontiguousarray(Y[:, :Y_hat.shape[1], :]), np.ascontiguousarray(Y_hat))
 	if config.dataset_type == 'Euler':
 		sq_sum = np.sqrt(np.sum((Y_hat_Euler[:, :, 3:] - Y_Euler[:, :, 3:]) ** 2, axis=2))
 		mse = np.mean(np.array(sq_sum), axis=0)

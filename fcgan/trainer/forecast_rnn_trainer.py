@@ -99,8 +99,8 @@ class ForecastRNN_Trainer(Trainer):
         criterion = self.criterion
         netD.zero_grad()
 
-        Seq_in = Seq[:, :n_in].cuda()
-        Labels = Labels[:, n_in:, ].cuda()
+        Seq_in = Seq[:, :n_in].to(device)
+        Labels = Labels[:, n_in:, ].to(device)
         Labels_class = torch.argmax(Labels, axis=2)
 
         Labels_hat_raw, Labels_hat = netG(Seq_in)
@@ -158,7 +158,7 @@ class ForecastRNN_Trainer(Trainer):
             n_out = self.n_out
         assert Seq.size(1) == n_in, str(Seq.size())
         with torch.no_grad():
-            Seq_in = Seq.cuda()
+            Seq_in = Seq.to(self.device)
             rnn = self.models[0].eval()
             _, Labels = rnn(Seq_in, n_out=n_out)
             return to_onehot(Labels.cpu().numpy())

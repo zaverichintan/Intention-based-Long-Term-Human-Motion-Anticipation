@@ -5,7 +5,7 @@ import pathlib
 class config(object):
 
     """Training Configurations"""
-    device = torch.device("cuda")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     # number of input and output frames
     n_in = 10
