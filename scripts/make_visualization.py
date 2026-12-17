@@ -6,7 +6,7 @@ Inputs (produced by visualize/vis_ourgan.py):
 Outputs (in output/showcase/):
     long_term_visualization_1min.mp4   60 s, 1280x720, 20 fps
     preview.gif                        short highlight for the README
-    keyframes.png                      ground truth vs prediction grid
+    <action>_keyframes.png            one grid per action: 8 sequences, ground truth vs prediction
     error_curves.png                   error over the prediction horizon
     metrics.csv / metrics.json         evaluation numbers
 
@@ -31,6 +31,7 @@ import matplotlib.pyplot as plt
 
 ACTIONS = ['discussion', 'eating', 'walking', 'smoking']
 ITEMS = np.array([1, 3, 7, 9, 13, 15, 17, 24, 49, 74, 99])
+N_SEQUENCES = 8
 ITEM_MS = [int(round((i + 1) * 1000.0 / 25.0)) for i in ITEMS]  # 80, 160, ..., 4000 ms
 SEQ_INDEX = 0
 DATA_FPS = 25.0
@@ -343,36 +344,36 @@ def make_preview_gif(video_path, gif_path):
     print('wrote', os.path.relpath(gif_path, ROOT))
 
 
-def make_keyframes(data, path):
-    """Grid: one row per action, one column per prediction horizon."""
+def make_action_keyframes(action, gt, pred, path):
+    """Grid for one action: one row per sequence, one column per horizon."""
     horizons_s = [0.5, 2.0, 5.0, 10.0]
-    cols = len(horizons_s)
-    rows = len(ACTIONS)
-    gw, gh = 1600, 1040
+    gw = 1600
+    left, top = 150, 128
+    cw, ch = 345, 180
+    gap = 10
+    gh = top + N_SEQUENCES * (ch + gap) + 20
     s = SS
     img = gradient_base().resize((gw * s, gh * s), RESAMPLE_BICUBIC)
     draw = ImageDraw.Draw(img)
     f_title = font('DejaVuSans-Bold.ttf', 24)
     f_sub = font('DejaVuSans.ttf', 12)
     f_head = font('DejaVuSans-Bold.ttf', 15)
+    f_row = font('DejaVuSans.ttf', 11)
     f_cell = font('DejaVuSans.ttf', 11)
 
-    draw.text((30 * s, 18 * s), 'Long-term prediction showcase · ground truth vs prediction', font=f_title, fill=TEXT)
-    draw.text((32 * s, 52 * s), 'Sequence 0 · Human3.6M (S5) · 10 input frames → 280 predicted frames · grey = ground truth, amber = prediction',
+    draw.text((30 * s, 18 * s), f'Long-term prediction · {action} · ground truth vs prediction', font=f_title, fill=TEXT)
+    draw.text((32 * s, 52 * s), 'Human3.6M (S5) · all 8 sampled sequences · 10 input frames → 280 predicted frames · grey = ground truth, amber = prediction',
               font=f_sub, fill=MUTED)
 
-    left, top = 150, 128
-    cw, ch = 345, 205
     for ci, hz in enumerate(horizons_s):
         cx = left + ci * cw + cw / 2
         text_anchor(draw, (cx * s, (top - 26) * s), f'+{hz:.1f} s', f_head, ACCENT, 'mm')
 
-    for ri, action in enumerate(ACTIONS):
-        gt, pred = data[action]
-        gt_seq = gt[SEQ_INDEX].reshape(-1, 32, 3)
-        pred_seq = pred[SEQ_INDEX].reshape(-1, 32, 3)
-        cy_base = top + ri * (ch + 14)
-        text_anchor(draw, ((left - 18) * s, (cy_base + ch / 2) * s), action.upper(), f_head, TEXT, 'rm')
+    for ri in range(N_SEQUENCES):
+        gt_seq = gt[ri].reshape(-1, 32, 3)
+        pred_seq = pred[ri].reshape(-1, 32, 3)
+        cy_base = top + ri * (ch + gap)
+        text_anchor(draw, ((left - 18) * s, (cy_base + ch / 2) * s), f'Seq {ri}', f_row, TEXT, 'rm')
         for ci, hz in enumerate(horizons_s):
             x0 = left + ci * cw + 6
             y0 = cy_base
@@ -382,9 +383,9 @@ def make_keyframes(data, path):
                   fill=PANEL_BG, outline=PANEL_BORDER, width=2 * s)
             step = int(round(hz * DATA_FPS)) - 1
             step = min(max(step, 0), N_FUTURE - 1)
-            scale = 88.0
+            scale = 74.0
             cx = (x0 + x1) / 2
-            cy = (y0 + y1) / 2 + 8
+            cy = (y0 + y1) / 2 + 6
             azim = -22.0
             elev = 10.0
             gt_pose = gt_seq[N_INPUT + step]
@@ -406,13 +407,14 @@ def make_keyframes(data, path):
             draw.text(((x0 + 12) * s, (y0 + 10) * s), f'frame {step + 1}', font=f_cell, fill=MUTED)
 
     # legend
-    lx, ly = 1030, 32
+    ly = 32
+    lx = gw - 360
     draw.line([(lx * s, ly * s), ((lx + 26) * s, ly * s)], fill=(100, 116, 148), width=int(5.5 * s))
     text_anchor(draw, ((lx + 36) * s, ly * s), 'Ground truth', f_sub, TEXT, 'lm')
     draw.line([((lx + 166) * s, ly * s), ((lx + 192) * s, ly * s)], fill=ACCENT, width=int(3.2 * s))
     text_anchor(draw, ((lx + 202) * s, ly * s), 'Prediction', f_sub, TEXT, 'lm')
 
-    img = img.resize((gw, gh), RESAMPLE_LANCZOS)
+    img = img.resize((gw, int(gh)), RESAMPLE_LANCZOS)
     img.save(path)
     print('wrote', os.path.relpath(path, ROOT))
 
@@ -489,7 +491,9 @@ def main():
     print('average error over all 280 frames (mm):', round(float(avg.mean()), 2))
 
     make_error_plot(errors, join(OUT_DIR, 'error_curves.png'))
-    make_keyframes(data, join(OUT_DIR, 'keyframes.png'))
+    for action in ACTIONS:
+        gt, pred = data[action]
+        make_action_keyframes(action, gt, pred, join(OUT_DIR, f'{action}_keyframes.png'))
 
     video_path = join(OUT_DIR, 'long_term_visualization_1min.mp4')
     print('rendering 1-minute video...', flush=True)

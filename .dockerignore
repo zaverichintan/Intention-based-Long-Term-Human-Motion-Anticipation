@@ -1,0 +1,17 @@
+.git
+.gitignore
+__pycache__
+*.pyc
+outputs
+checkpoint
+data
+training
+visualize
+ourgan
+fcgan
+junn
+junn_v2
+mocap_metric
+processing
+utils
+environment.yml

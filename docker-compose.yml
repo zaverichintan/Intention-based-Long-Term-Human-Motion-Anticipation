@@ -1,0 +1,8 @@
+services:
+  inference:
+    build: .
+    image: motion-anticipation-onnx:latest
+    volumes:
+      - ./outputs:/app/outputs
+      - ./onnx_models:/app/onnx_models:ro
+    command: ["--action", "walking", "--all-sequences", "--output", "/app/outputs/walking_prediction.npz"]
