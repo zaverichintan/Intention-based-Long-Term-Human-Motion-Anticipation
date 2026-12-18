@@ -62,14 +62,25 @@ These numbers use the 32-joint skeleton rebuilt from the expmap dataset (see [Da
 
 The paper (Tanke et al., 3DV 2021) evaluates long-term anticipation on Human3.6M with **NDMS** (higher is better, Table 2), **NPSS** (lower is better, Table 1), a user study (Table 4) and diversity (Table 5). It does **not** report Euclidean position error in mm on Human3.6M, so the mm table above has no direct paper counterpart.
 
-Paper values for our four actions:
+Paper values for our four actions (the last column is the paper's average over all its actions, not over these four):
 
-| Metric | walking | eating | smoking | discussion | average |
+| Metric | walking | eating | smoking | discussion | paper average |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | NPSS, 2–4 s (Table 1, lower is better) | 0.367 | 0.621 | 0.363 | 0.795 | 0.536 |
 | NDMS, 4.0 s (Table 2, higher is better) | 0.603 | 0.534 | 0.417 | 0.449 | 0.465 |
 | User study, 4 s realistic score (Table 4) | 0.938 | 0.792 | 0.633 | 0.714 | — |
 | Mean angular error, 80–560 ms (supplement Table 3) | 0.23–0.89 | 0.17–1.02 | 0.29–0.83 | 0.27–1.31 | — |
+
+Paper NDMS at 4.0 s for all methods in Table 2 (higher is better). The paper also reports the action *posing*, which is not evaluated in this repository:
+
+| Method | walking | eating | smoking | discussion | posing | paper average |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Seq2Seq [23] | 0.418 | 0.409 | 0.367 | 0.300 | 0.285 | 0.339 |
+| Trajectory [22] | 0.453 | 0.530 | 0.390 | 0.273 | 0.307 | 0.338 |
+| History [21] | 0.630 | 0.395 | 0.367 | 0.276 | 0.198 | 0.309 |
+| Grammer [28] | 0.131 | 0.171 | 0.185 | 0.164 | 0.160 | 0.181 |
+| Mix&Match [4] | – | – | – | – | – | – |
+| Ours | 0.603 | 0.534 | 0.417 | 0.449 | 0.393 | 0.465 |
 
 NDMS on the saved predictions in this repository, computed with the repo's `mocap_metric` code (motion words of 8 frames, database = Human3.6M S5 test sequences of the same action, cumulative mean score at 25 fps up to each time):
 
@@ -83,10 +94,11 @@ NDMS on the saved predictions in this repository, computed with the repo's `moca
 | smoking | this repo | 0.456 | 0.402 | 0.384 | 0.388 | 0.383 | 0.380 | 0.373 | 0.362 | 0.353 | 0.350 |
 | discussion | paper | 0.838 | 0.503 | 0.497 | 0.466 | 0.474 | 0.467 | 0.492 | 0.498 | 0.463 | 0.449 |
 | discussion | this repo | 0.347 | 0.336 | 0.323 | 0.321 | 0.319 | 0.307 | 0.301 | 0.296 | 0.292 | 0.289 |
-| average | paper | 0.826 | 0.531 | 0.507 | 0.491 | 0.484 | 0.478 | 0.474 | 0.477 | 0.467 | 0.465 |
-| average | this repo | 0.423 | 0.386 | 0.372 | 0.370 | 0.365 | 0.360 | 0.353 | 0.347 | 0.342 | 0.338 |
+| 4-action mean (of paper rows) | paper | 0.855 | 0.562 | 0.526 | 0.517 | 0.507 | 0.514 | 0.512 | 0.515 | 0.508 | 0.501 |
+| average (all paper actions) | paper | 0.826 | 0.531 | 0.507 | 0.491 | 0.484 | 0.478 | 0.474 | 0.477 | 0.467 | 0.465 |
+| average (4 actions) | this repo | 0.423 | 0.386 | 0.372 | 0.370 | 0.365 | 0.360 | 0.353 | 0.347 | 0.342 | 0.338 |
 
-The trend matches the paper: walking gets the highest NDMS and the score falls with the horizon. The absolute values are lower than in the paper. The paper reports the mean over 50 samples for one input sequence, while here each of the 8 sampled sequences has one prediction. The saved arrays also use the 32-joint skeleton rebuilt from the expmap data (see [Data](#data)) and include the data loader's input noise, not the original Human3.6M arrays. NPSS, the user study and the angular error need data or protocols that are not part of this repository, so they are not recomputed here.
+The trend matches the paper: walking gets the highest NDMS and the score falls with the horizon. The absolute values are lower than in the paper. The paper reports the mean over 50 samples for one input sequence, while here each of the 8 sampled sequences has one prediction. The saved arrays also use the 32-joint skeleton rebuilt from the expmap data (see [Data](#data)) and include the data loader's input noise, not the original Human3.6M arrays. The paper's "average" row covers more actions than the four evaluated here, so compare it with the 4-action mean above, not with the repo average. NPSS, the user study and the angular error need data or protocols that are not part of this repository, so they are not recomputed here.
 
 ## Repository layout
 
