@@ -1,3 +1,5 @@
+Live demo: [https://zaverichintan.github.io/Intention-based-Long-Term-Human-Motion-Anticipation/](https://zaverichintan.github.io/Intention-based-Long-Term-Human-Motion-Anticipation/)
+
 # Intention-based Long-Term Human Motion Anticipation
 
 Official code and pretrained models for the 3DV 2021 paper **Intention-based Long-Term Human Motion Anticipation** by Julian Tanke, Chintan Zaveri and Juergen Gall.
@@ -275,8 +277,6 @@ python scripts/quick_inference.py --noise-seed 0
 `--input-npy` takes an array with shape `[batch, >=50, 96]` (joint positions as the 3D loaders expect). The first 10 frames are the input motion and every 2nd frame of the first 50 frames gives the intention input. By default the latent noise is zero (deterministic rollout); pass `--noise-seed` for a random vector.
 
 ### Browser app (ONNX Runtime Web)
-
-Live demo: [https://zaverichintan.github.io/Intention-based-Long-Term-Human-Motion-Anticipation/](https://zaverichintan.github.io/Intention-based-Long-Term-Human-Motion-Anticipation/).
 
 `web/` is a standalone static browser application with no build step. It uses plain HTML, CSS and JavaScript modules. It loads `long_term_predictor.onnx` and `label_forecaster.onnx` in the browser, runs inference locally with ONNX Runtime Web (WASM, no server) and renders the 280-frame prediction as a 3D skeleton. The user selects an input motion sample, paints action labels on the 300-frame timeline, and edits trigger a new prediction. `Auto labels` fills the timeline with the label forecaster output.
 
