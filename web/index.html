@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#070b16" />
+    <title>Long-Term Motion Anticipation — Browser Demo</title>
+    <meta
+      name="description"
+      content="Edit a future action timeline and run long-term human motion anticipation with ONNX models directly in your browser."
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">
+          <div class="eyebrow">Intention-based Long-Term Human Motion Anticipation · 3DV 2021</div>
+          <h1>Action-conditioned motion forecast</h1>
+          <p class="subtitle">
+            Choose an input motion, paint the future action timeline, and run the ONNX models locally in your browser.
+          </p>
+        </div>
+        <div class="badges">
+          <span class="pill" id="model-pill">
+            <span class="pill-dot"></span>
+            <span id="model-pill-text">Loading models…</span>
+          </span>
+          <span class="pill pill-muted">Runs locally · no upload</span>
+        </div>
+      </header>
+
+      <main class="layout">
+        <aside class="sidebar">
+          <section class="panel group">
+            <h2><span class="step">1</span>Input motion</h2>
+            <div class="field">
+              <label for="action-select">Action sample</label>
+              <select id="action-select" disabled></select>
+            </div>
+            <div class="field">
+              <label for="sequence-select">Sequence</label>
+              <select id="sequence-select" disabled></select>
+            </div>
+            <p class="hint">
+              Frames 0–9 become <code>input_poses</code>. Frames 0–49 (every 2nd) drive the label forecaster.
+            </p>
+          </section>
+
+          <section class="panel group">
+            <h2><span class="step">2</span>Action timeline</h2>
+            <div class="palette-header">
+              <span>Motion cluster</span>
+              <span class="mini-hint">keys 1–8</span>
+            </div>
+            <div class="palette" id="palette" role="group" aria-label="Choose motion cluster"></div>
+            <div class="button-row">
+              <button id="auto-labels-btn" class="btn secondary small" type="button" disabled>Auto labels</button>
+              <button id="fill-btn" class="btn secondary small" type="button">Fill all</button>
+            </div>
+            <p class="hint">
+              Names are rough hints from Human3.6M action labels; clusters describe lower-body motion. Pick a cluster
+              and drag across the timeline to paint the conditioning sequence.
+            </p>
+          </section>
+
+          <section class="panel group">
+            <h2><span class="step">3</span>Forecast</h2>
+            <div class="field-row">
+              <div class="field">
+                <label for="noise-seed">Latent noise seed</label>
+                <input id="noise-seed" type="number" min="0" max="4294967295" step="1" value="0" />
+              </div>
+              <div class="field checkbox-field">
+                <label class="check"><input id="auto-run" type="checkbox" checked />Auto-run on edit</label>
+              </div>
+            </div>
+            <p class="hint">Seed 0 uses zero noise (deterministic). Other seeds add random latent noise.</p>
+            <button id="forecast-btn" class="btn primary" type="button" disabled>Run forecast</button>
+            <div id="status-text" class="status" role="status" aria-live="polite">Loading models…</div>
+          </section>
+        </aside>
+
+        <section class="main-column">
+          <div class="panel stage-panel">
+            <div class="viewer-wrap">
+              <div class="viewer" id="viewer"></div>
+              <div class="viewer-chip" id="viewer-kind">
+                <span class="dot input" id="viewer-dot"></span>
+                <span id="viewer-kind-text">Input preview</span>
+              </div>
+              <div class="viewer-chip subtle">Drag to orbit · scroll to zoom</div>
+              <div class="viewer-chip frame-chip" id="viewer-frame">Frame —</div>
+              <div class="loading-overlay" id="loading-overlay">
+                <div class="spinner" aria-hidden="true"></div>
+                <div class="loading-title" id="loading-title">Loading ONNX models</div>
+                <div class="progress"><div id="loading-bar"></div></div>
+                <div class="loading-detail" id="loading-detail">Preparing browser runtime…</div>
+              </div>
+            </div>
+            <div class="playback-bar">
+              <button id="play-btn" class="btn small secondary" type="button" disabled aria-pressed="false">▶ Play</button>
+              <input
+                id="frame-slider"
+                type="range"
+                min="0"
+                max="9"
+                step="1"
+                value="0"
+                disabled
+                aria-label="Playback frame"
+              />
+              <span class="readout" id="frame-readout">Frame —</span>
+              <label class="speed-field">
+                Speed
+                <select id="speed-select" aria-label="Playback speed">
+                  <option value="0.25">0.25×</option>
+                  <option value="0.5">0.5×</option>
+                  <option value="1" selected>1×</option>
+                  <option value="2">2×</option>
+                </select>
+              </label>
+              <label class="check loop-check"><input id="loop-check" type="checkbox" checked />Loop</label>
+            </div>
+          </div>
+
+          <div class="panel timeline-panel">
+            <div class="timeline-head">
+              <div>
+                <h2>Label timeline</h2>
+                <span class="hint">300 frames · 25 fps · 12 s · <code>labels [1, 300, 8]</code></span>
+              </div>
+              <div class="timeline-hover" id="timeline-hover">Hover or drag to paint</div>
+            </div>
+            <canvas
+              id="timeline-canvas"
+              aria-label="Action label timeline. Pick a cluster and paint with mouse or touch."
+            ></canvas>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <span>Pose input 10 × 96 → one-hot labels 300 × 8 → prediction 280 × 96 · 32-joint Human3.6M skeleton.</span>
+        <span>All inference runs in your browser with ONNX Runtime Web (WASM). No motion data leaves this device.</span>
+      </footer>
+    </div>
+    <script type="module" src="./js/main.js"></script>
+  </body>
+</html>
