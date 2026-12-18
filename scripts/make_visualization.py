@@ -9,7 +9,12 @@ Outputs (in output/showcase/):
     <action>.gif                      one GIF per action (discussion, eating, walking, smoking)
     <action>_keyframes.png            one grid per action: 8 sequences, ground truth vs prediction
     error_curves.png                   error over the prediction horizon
-    metrics.csv / metrics.json         evaluation numbers (incl. NDMS, the paper's main metric)
+    metrics_chart.png                  dashboard: NDMS, MPJPE, MPJVE curves + bar charts
+    metrics.gif                        animated NDMS and MPJPE curves over the horizon
+    walking_mesh.gif                   walking with a 3D body mesh over the skeleton
+    walking_mesh_keyframes.png         walking mesh + skeleton keyframes (GT vs prediction)
+    metrics.csv / metrics_summary.csv / metrics.json
+                                        evaluation numbers (incl. NDMS and full-rollout metrics)
 
 Run from the repository root:
     python scripts/make_visualization.py
@@ -36,6 +41,8 @@ N_SEQUENCES = 8
 ITEM_MS = [int(round((i + 1) * 1000.0 / 25.0)) for i in ITEMS]  # 80, 160, ..., 4000 ms
 NDMS_ITEMS = list(range(9, 100, 10))  # 0.4, 0.8, ..., 4.0 s
 NDMS_MS = [int(round((i + 1) * 1000.0 / 25.0)) for i in NDMS_ITEMS]  # 400, 800, ..., 4000 ms
+NDMS_LONG_ITEMS = [149, 199, 249, 278]  # 6.0, 8.0, 10.0 s and end of rollout (~11.16 s)
+NDMS_LONG_MS = [6000, 8000, 10000, 11160]
 NDMS_KERNEL = 8  # motion-word length in frames at 25 fps (paper Sec. 4)
 SEQ_INDEX = 0
 DATA_FPS = 25.0
@@ -76,6 +83,17 @@ COL_LEFT = (94, 234, 212)
 COL_RIGHT = (251, 113, 133)
 COL_BODY = (226, 232, 240)
 FLOOR = (31, 45, 76)
+
+ACTION_COLORS = {'discussion': '#60a5fa', 'eating': '#34d399',
+                 'walking': '#fbbf24', 'smoking': '#fb7185'}
+FIG_HEX = '#0b1224'
+AX_HEX = '#0f1930'
+TEXT_HEX = '#e8eefc'
+MUTED_HEX = '#93a4c3'
+GRID_HEX = '#243352'
+SPINE_HEX = '#2a3a5e'
+LEGEND_HEX = '#111c36'
+ACCENT_HEX = '#fbbf24'
 
 matplotlib_fonts = join(matplotlib.get_data_path(), 'fonts', 'ttf')
 
@@ -163,12 +181,12 @@ def compute_errors(gt, pred):
     return 1000.0 * d.mean(axis=0)
 
 
-def gradient_base():
+def gradient_base(w=W, h=H):
     top = np.array(BG_TOP, dtype=np.float32)
     bottom = np.array(BG_BOTTOM, dtype=np.float32)
-    t = np.linspace(0, 1, H * SS, dtype=np.float32)[:, None, None]
+    t = np.linspace(0, 1, h * SS, dtype=np.float32)[:, None, None]
     arr = (top * (1 - t) + bottom * t).astype(np.uint8)
-    arr = np.repeat(arr, W * SS, axis=1)
+    arr = np.repeat(arr, w * SS, axis=1)
     return Image.fromarray(arr, 'RGB')
 
 
@@ -333,6 +351,279 @@ def make_video(data, path):
     print('wrote', os.path.relpath(path, ROOT))
 
 
+# ---------------------------------------------------------------------------
+# 3D body mesh built from the 32-joint skeleton (capsule mesh)
+# ---------------------------------------------------------------------------
+MESH_SEG = 8
+MESH_LIGHT = np.array([-0.35, -0.55, 0.75], dtype=np.float32)
+MESH_LIGHT = MESH_LIGHT / np.linalg.norm(MESH_LIGHT)
+MESH_GT_RGB = (92, 150, 216)
+MESH_PRED_RGB = (236, 156, 72)
+
+
+def _body_capsules(pose):
+    """Capsules that follow the walking skeleton (joints in meters)."""
+    p = pose.reshape(32, 3)
+    pelvis = 0.5 * (p[1] + p[6])
+    hand_l = p[19:23].mean(axis=0)
+    hand_r = p[27:31].mean(axis=0)
+    return [
+        # torso, pelvis, neck, head
+        (pelvis, p[24], 0.125, 0.135),
+        (p[1], p[6], 0.095, 0.095),
+        (p[24], p[14], 0.052, 0.055),
+        (p[14], p[15], 0.095, 0.085),
+        # legs
+        (p[1], p[2], 0.090, 0.062), (p[6], p[7], 0.090, 0.062),
+        (p[2], p[3], 0.062, 0.043), (p[7], p[8], 0.062, 0.043),
+        (p[3], p[4], 0.043, 0.038), (p[8], p[9], 0.043, 0.038),
+        (p[4], p[5], 0.038, 0.028), (p[9], p[10], 0.038, 0.028),
+        # arms
+        (p[17], p[18], 0.058, 0.048), (p[25], p[26], 0.058, 0.048),
+        (p[18], p[19], 0.048, 0.036), (p[26], p[27], 0.048, 0.036),
+        (p[19], hand_l, 0.038, 0.026), (p[27], hand_r, 0.038, 0.026),
+    ]
+
+
+def _capsule_triangles(p0, p1, r0, r1, seg=MESH_SEG):
+    """Triangle list for one capsule (rounded ends) in world coordinates."""
+    p0 = np.asarray(p0, dtype=np.float32)
+    p1 = np.asarray(p1, dtype=np.float32)
+    axis = p1 - p0
+    length = float(np.linalg.norm(axis))
+    if length < 1e-6:
+        u = np.array([0.0, 0.0, 1.0], dtype=np.float32)
+        axis = np.zeros(3, dtype=np.float32)
+    else:
+        u = axis / length
+    ref = np.array([0.0, 0.0, 1.0], dtype=np.float32) if abs(float(u[2])) < 0.9 \
+        else np.array([1.0, 0.0, 0.0], dtype=np.float32)
+    v = np.cross(u, ref)
+    v = v / max(float(np.linalg.norm(v)), 1e-8)
+    w = np.cross(u, v)
+    theta = np.linspace(0.0, 2.0 * math.pi, seg, endpoint=False, dtype=np.float32)
+    ring_defs = []
+    # bottom cap: pole -> equator at p0
+    for phi in (0.0, math.pi / 3.0, math.pi / 2.0):
+        ring_defs.append((p0 - u * r0 * math.cos(phi), r0 * math.sin(phi)))
+    # body
+    ring_defs.append((p0 + axis * 0.5, 0.5 * (r0 + r1)))
+    ring_defs.append((p1, r1))
+    # top cap: equator at p1 -> pole
+    for phi in (math.pi / 3.0, 0.0):
+        ring_defs.append((p1 + u * r1 * math.cos(phi), r1 * math.sin(phi)))
+    rings = []
+    for c, rr in ring_defs:
+        ring = c[None, :] + rr * (np.cos(theta)[:, None] * v[None, :] + np.sin(theta)[:, None] * w[None, :])
+        rings.append(ring)
+    rings = np.stack(rings, axis=0)
+    tris = []
+    for i in range(rings.shape[0] - 1):
+        a = rings[i]
+        b = rings[i + 1]
+        for j in range(seg):
+            j2 = (j + 1) % seg
+            tris.append((a[j], b[j], b[j2]))
+            tris.append((a[j], b[j2], a[j2]))
+    return np.asarray(tris, dtype=np.float32)
+
+
+def build_body_mesh(pose):
+    tris = [_capsule_triangles(p0, p1, r0, r1) for p0, p1, r0, r1 in _body_capsules(pose)]
+    return np.concatenate(tris, axis=0)
+
+
+def _view_coords(points, azim_deg, elev_deg):
+    az = math.radians(azim_deg)
+    el = math.radians(elev_deg)
+    xr = points[..., 0] * math.cos(az) - points[..., 1] * math.sin(az)
+    yr = points[..., 0] * math.sin(az) + points[..., 1] * math.cos(az)
+    sx = xr
+    sy = points[..., 2] * math.cos(el) - yr * math.sin(el)
+    depth = yr * math.cos(el) + points[..., 2] * math.sin(el)
+    return sx, sy, depth
+
+
+def draw_mesh(draw, pose, azim, elev, scale, cx, cy, color_rgb, s=SS):
+    """Shaded painter's-algorithm render of the body mesh on a PIL canvas."""
+    tris = build_body_mesh(pose)
+    sx, sy, depth = _view_coords(tris, azim, elev)
+    px = (cx + sx * scale) * s
+    py = (cy - sy * scale) * s
+    n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    nn = np.linalg.norm(n, axis=1, keepdims=True)
+    nn[nn < 1e-9] = 1.0
+    n = n / nn
+    shade = 0.42 + 0.58 * np.abs(n @ MESH_LIGHT)
+    order = np.argsort(depth.mean(axis=1))
+    base = np.asarray(color_rgb, dtype=np.float32)
+    for k in order:
+        col = np.clip(base * shade[k], 0, 255).astype(int)
+        draw.polygon([(float(px[k, 0]), float(py[k, 0])),
+                      (float(px[k, 1]), float(py[k, 1])),
+                      (float(px[k, 2]), float(py[k, 2]))],
+                     fill=(int(col[0]), int(col[1]), int(col[2])))
+
+
+def draw_skeleton_overlay(draw, pose, azim, elev, scale, cx, cy, s=SS):
+    """Skeleton lines and joints drawn on top of the mesh."""
+    pts = project(pose, azim, elev, scale, cx, cy) * s
+    for a, b in BONES:
+        draw.line([tuple(pts[a]), tuple(pts[b])], fill=(8, 12, 22), width=int(5.6 * s), joint='curve')
+    for a, b in BONES:
+        if a in RIGHT_J and b in RIGHT_J:
+            col = COL_RIGHT
+        elif a in LEFT_J and b in LEFT_J:
+            col = COL_LEFT
+        else:
+            col = COL_BODY
+        draw.line([tuple(pts[a]), tuple(pts[b])], fill=col, width=int(2.6 * s), joint='curve')
+    for j in range(32):
+        x, y = pts[j]
+        r = 4.3 * s
+        draw.ellipse([x - r, y - r, x + r, y + r], fill=(8, 12, 22))
+        r = 2.9 * s
+        if j in RIGHT_J:
+            col = COL_RIGHT
+        elif j in LEFT_J:
+            col = COL_LEFT
+        else:
+            col = COL_BODY
+        draw.ellipse([x - r, y - r, x + r, y + r], fill=col)
+
+
+def _floor_rings(draw, azim, elev, scale, cx, cy, s=SS):
+    th = np.linspace(0, 2 * math.pi, 72)
+    for rad in (0.35, 0.55, 0.78):
+        ring = np.stack([rad * np.cos(th), rad * np.sin(th), np.full_like(th, -0.93)], axis=1)
+        pts = project(ring, azim, elev, scale, cx, cy)
+        draw.line([(float(p[0] * s), float(p[1] * s)) for p in pts],
+                  fill=FLOOR, width=int(1.6 * s), joint='curve')
+
+
+def make_walking_mesh_gif(data, path):
+    """2.5 s GIF: walking, GT vs prediction, triangle mesh over the skeleton."""
+    gt, pred = data['walking']
+    gt_seq = gt[SEQ_INDEX].reshape(-1, 32, 3)
+    pred_seq = pred[SEQ_INDEX].reshape(-1, 32, 3)
+    mw, mh = 1000, 560
+    s = SS
+    fonts = {
+        'title': font('DejaVuSans-Bold.ttf', 21),
+        'sub': font('DejaVuSans.ttf', 11),
+        'panel': font('DejaVuSans-Bold.ttf', 14),
+        'small': font('DejaVuSans.ttf', 10),
+        'time': font('DejaVuSans.ttf', 11),
+    }
+    base = gradient_base(mw, mh)
+    d0 = ImageDraw.Draw(base)
+
+    def txt(d, xy, text, f, fill, anchor='la'):
+        text_anchor(d, (xy[0] * s, xy[1] * s), text, f, fill, anchor)
+
+    txt(d0, (32, 18), 'Walking · 3D body mesh over the skeleton', fonts['title'], TEXT)
+    txt(d0, (34, 50), 'Capsule mesh built from the 32-joint skeleton · ground truth vs prediction · 280 predicted frames (11.2 s)',
+        fonts['sub'], MUTED)
+    for x0, x1 in [(28, 490), (510, 972)]:
+        rrect(d0, [x0 * s, 82 * s, x1 * s, 506 * s], 14 * s, fill=PANEL_BG, outline=PANEL_BORDER, width=2 * s)
+    txt(d0, (54, 96), 'GROUND TRUTH', fonts['panel'], COL_LEFT)
+    txt(d0, (536, 96), 'PREDICTION (OURS)', fonts['panel'], ACCENT)
+    for px in (468, 950):
+        txt(d0, (px, 100), 'mesh + skeleton', fonts['small'], MUTED, anchor='ra')
+    rrect(d0, [28 * s, 528 * s, 972 * s, 533 * s], 2.5 * s, fill=(27, 39, 66))
+    txt(d0, (32, 542), 'Tanke, Zaveri, Gall · Intention-based Long-Term Human Motion Anticipation · 3DV 2021',
+        fonts['small'], (110, 126, 156))
+
+    # same 5.0-7.5 s window of the walking clip as walking.gif (0.1 s steps)
+    frames = []
+    n_frames = 25
+    for fi in range(n_frames):
+        motion_f = 100 + fi * 2  # future frames 91..139
+        gt_pose = gt_seq[motion_f]
+        pred_pose = pred_seq[motion_f - N_INPUT]
+        u = fi / max(1, n_frames - 1)
+        azim = -24.0 + 48.0 * u
+        elev = 10.0
+        scale = 208.0
+        img = base.copy()
+        draw = ImageDraw.Draw(img)
+        _floor_rings(draw, azim, elev, scale, 259, 300)
+        _floor_rings(draw, azim, elev, scale, 741, 300)
+        draw_mesh(draw, gt_pose, azim, elev, scale, 259, 300, MESH_GT_RGB)
+        draw_mesh(draw, pred_pose, azim, elev, scale, 741, 300, MESH_PRED_RGB)
+        draw_skeleton_overlay(draw, gt_pose, azim, elev, scale, 259, 300)
+        draw_skeleton_overlay(draw, pred_pose, azim, elev, scale, 741, 300)
+        step = motion_f - N_INPUT + 1
+        ahead_s = step / DATA_FPS
+        txt(draw, (54, 474), f'Frame {motion_f + 1}', fonts['small'], MUTED)
+        txt(draw, (536, 474), f'Future {step:03d}/{N_FUTURE} · {ahead_s:4.1f} s ahead', fonts['small'], MUTED)
+        prog = fi / max(1, n_frames - 1)
+        fill_x = 28 + (972 - 28) * prog
+        rrect(draw, [28 * s, 528 * s, max(34.0, fill_x) * s, 533 * s], 2.5 * s, fill=ACCENT)
+        txt(draw, (32, 512), f'Mesh view {fi + 1:02d}/{n_frames} · yaw {azim:+.0f}°', fonts['time'], TEXT)
+        frame = img.resize((mw, mh), RESAMPLE_LANCZOS)
+        frames.append(frame.convert('P', palette=Image.ADAPTIVE, colors=96))
+    frames[0].save(path, save_all=True, append_images=frames[1:], duration=100, loop=0, optimize=True)
+    print('wrote', os.path.relpath(path, ROOT))
+
+
+def make_walking_mesh_keyframes(data, path):
+    """Keyframe sheet for walking: GT vs prediction with mesh + skeleton."""
+    gt, pred = data['walking']
+    gt_seq = gt[SEQ_INDEX].reshape(-1, 32, 3)
+    pred_seq = pred[SEQ_INDEX].reshape(-1, 32, 3)
+    horizons_s = [0.5, 2.0, 5.0, 10.0]
+    gw, gh = 1540, 840
+    left, top = 165, 130
+    cw, ch = 330, 310
+    gap = 14
+    s = SS
+    img = gradient_base(gw, gh)
+    draw = ImageDraw.Draw(img)
+    f_title = font('DejaVuSans-Bold.ttf', 24)
+    f_sub = font('DejaVuSans.ttf', 12)
+    f_head = font('DejaVuSans-Bold.ttf', 15)
+    f_row = font('DejaVuSans-Bold.ttf', 13)
+    f_cell = font('DejaVuSans.ttf', 10)
+
+    draw.text((32 * s, 18 * s), 'Walking · 3D body mesh over the skeleton', font=f_title, fill=TEXT)
+    draw.text((34 * s, 54 * s), 'Human3.6M (S5) · sequence 0 · capsule mesh built from the 32-joint skeleton · blue = ground truth, amber = prediction',
+              font=f_sub, fill=MUTED)
+    for ci, hz in enumerate(horizons_s):
+        cx = left + ci * cw + cw / 2
+        text_anchor(draw, (cx * s, (top - 26) * s), f'+{hz:.1f} s', f_head, ACCENT, 'mm')
+    for ri, (row_label, seq, color) in enumerate([
+            ('Ground truth', gt_seq[N_INPUT:N_INPUT + N_FUTURE], MESH_GT_RGB),
+            ('Prediction (ours)', pred_seq, MESH_PRED_RGB)]):
+        y0 = top + ri * (ch + gap)
+        text_anchor(draw, ((left - 18) * s, (y0 + ch / 2) * s), row_label, f_row, TEXT, 'rm')
+        for ci, hz in enumerate(horizons_s):
+            x0 = left + ci * cw + gap / 2
+            x1 = x0 + cw - gap
+            y1 = y0 + ch
+            rrect(draw, [x0 * s, y0 * s, x1 * s, y1 * s], 12 * s,
+                  fill=PANEL_BG, outline=PANEL_BORDER, width=2 * s)
+            step = int(round(hz * DATA_FPS)) - 1
+            step = min(max(step, 0), N_FUTURE - 1)
+            pose = seq[step]
+            cx = (x0 + x1) / 2
+            cy = (y0 + y1) / 2 + 12
+            azim, elev, scale = -22.0, 10.0, 116.0
+            _floor_rings(draw, azim, elev, scale, cx, cy)
+            draw_mesh(draw, pose, azim, elev, scale, cx, cy, color)
+            draw_skeleton_overlay(draw, pose, azim, elev, scale, cx, cy)
+            draw.text(((x0 + 12) * s, (y0 + 10) * s), f'frame {step + 1}', font=f_cell, fill=MUTED)
+    ly = 34
+    lx = gw - 440
+    draw.line([(lx * s, ly * s), ((lx + 26) * s, ly * s)], fill=MESH_GT_RGB, width=int(12 * s))
+    text_anchor(draw, ((lx + 38) * s, ly * s), 'Ground truth mesh', f_sub, TEXT, 'lm')
+    draw.line([((lx + 190) * s, ly * s), ((lx + 216) * s, ly * s)], fill=MESH_PRED_RGB, width=int(12 * s))
+    text_anchor(draw, ((lx + 228) * s, ly * s), 'Prediction mesh', f_sub, TEXT, 'lm')
+    img = img.resize((gw, gh), RESAMPLE_LANCZOS)
+    img.save(path)
+    print('wrote', os.path.relpath(path, ROOT))
+
+
 def make_preview_gif(video_path, gif_path):
     """10 s highlight: 5.0-7.5 s of each 15 s clip, 10 fps, 600 px wide."""
     clips = []
@@ -424,18 +715,15 @@ def make_action_keyframes(action, gt, pred, path):
 
 
 def make_error_plot(errors, path):
-    TEXT_HEX = '#e8eefc'
-    MUTED_HEX = '#93a4c3'
     fig, ax = plt.subplots(figsize=(11, 5.2), dpi=150)
-    fig.patch.set_facecolor('#0b1224')
-    ax.set_facecolor('#0f1930')
-    t = np.arange(N_FUTURE) / DATA_FPS
-    palette = {'discussion': '#60a5fa', 'eating': '#34d399', 'walking': '#fbbf24', 'smoking': '#fb7185'}
+    fig.patch.set_facecolor(FIG_HEX)
+    ax.set_facecolor(AX_HEX)
+    t = np.arange(1, N_FUTURE + 1) / DATA_FPS
     avg = []
     for action in ACTIONS:
         e = errors[action]
         avg.append(e)
-        ax.plot(t, e, color=palette[action], lw=2.2, label=action)
+        ax.plot(t, e, color=ACTION_COLORS[action], lw=2.2, label=action)
     avg = np.mean(avg, axis=0)
     ax.plot(t, avg, color='white', lw=2.6, ls='--', label='average')
     ax.set_xlabel('Prediction horizon (s)', color=TEXT_HEX)
@@ -443,17 +731,37 @@ def make_error_plot(errors, path):
     ax.set_title('Long-term prediction error over time (all 8 sequences)', color=TEXT_HEX, fontsize=13, pad=12)
     ax.tick_params(colors=MUTED_HEX)
     for sp in ax.spines.values():
-        sp.set_color('#2a3a5e')
-    ax.grid(color='#243352', alpha=0.6, lw=0.8)
+        sp.set_color(SPINE_HEX)
+    ax.grid(color=GRID_HEX, alpha=0.6, lw=0.8)
     ax.set_xlim(0, t[-1])
     ax.set_ylim(0, max(e.max() for e in errors.values()) * 1.08)
-    leg = ax.legend(facecolor='#111c36', edgecolor='#2a3a5e', labelcolor=TEXT_HEX, loc='upper left')
+    leg = ax.legend(facecolor=LEGEND_HEX, edgecolor=SPINE_HEX, labelcolor=TEXT_HEX, loc='upper left')
     for text in leg.get_texts():
         text.set_color(TEXT_HEX)
     fig.tight_layout()
     fig.savefig(path, facecolor=fig.get_facecolor())
     plt.close(fig)
     print('wrote', os.path.relpath(path, ROOT))
+
+
+def compute_velocity_errors(gt, pred):
+    """Mean per-joint velocity error curve (mm/s) and acceleration error (mm/s^2).
+
+    Velocities use the transitions from the last input frame into the predicted
+    horizon (280 transitions for 280 predicted frames). Accelerations use the
+    279 differences between consecutive predicted velocities.
+    """
+    n = pred.shape[1]
+    g = gt[:, :N_INPUT + n, :].reshape(gt.shape[0], N_INPUT + n, 32, 3)
+    p = np.concatenate([gt[:, :N_INPUT, :], pred], axis=1).reshape(gt.shape[0], N_INPUT + n, 32, 3)
+    vg = (np.diff(g, axis=1) * DATA_FPS * 1000.0)[:, N_INPUT - 1:]
+    vp = (np.diff(p, axis=1) * DATA_FPS * 1000.0)[:, N_INPUT - 1:]
+    d = np.sqrt(np.maximum(((vg - vp) ** 2).sum(axis=3), 1e-8))  # [seqs, frames, joints]
+    curve = d.mean(axis=(0, 2))
+    ag = np.diff(vg, axis=1) * DATA_FPS
+    ap = np.diff(vp, axis=1) * DATA_FPS
+    da = np.sqrt(np.maximum(((ag - ap) ** 2).sum(axis=3), 1e-8))
+    return curve, float(da.mean())
 
 
 def compute_ndms(action, gt, pred):
@@ -498,24 +806,202 @@ def make_action_gif(video_path, action_index, gif_path):
     print('wrote', os.path.relpath(gif_path, ROOT))
 
 
+def _style_metric_ax(ax, title, xlabel='', ylabel=''):
+    ax.set_facecolor(AX_HEX)
+    ax.set_title(title, color=TEXT_HEX, fontsize=11, pad=8)
+    if xlabel:
+        ax.set_xlabel(xlabel, color=TEXT_HEX, fontsize=9)
+    if ylabel:
+        ax.set_ylabel(ylabel, color=TEXT_HEX, fontsize=9)
+    ax.tick_params(colors=MUTED_HEX, labelsize=8)
+    for sp in ax.spines.values():
+        sp.set_color(SPINE_HEX)
+    ax.grid(color=GRID_HEX, alpha=0.6, lw=0.8)
+
+
+def _add_legend(ax, loc, fontsize=8):
+    leg = ax.legend(facecolor=LEGEND_HEX, edgecolor=SPINE_HEX,
+                    labelcolor=TEXT_HEX, loc=loc, fontsize=fontsize)
+    for txt in leg.get_texts():
+        txt.set_color(TEXT_HEX)
+
+
+def make_metrics_chart(errors, vel_curves, ndms, summary, path):
+    """Dashboard of long-horizon metrics over the full 280-frame rollout."""
+    fig = plt.figure(figsize=(16, 9.2), dpi=140)
+    fig.patch.set_facecolor(FIG_HEX)
+    gs = fig.add_gridspec(2, 3, hspace=0.46, wspace=0.26)
+    t = np.arange(1, N_FUTURE + 1) / DATA_FPS
+    tn = np.arange(1, len(ndms['average']) + 1) / DATA_FPS
+    bar_labels = ACTIONS + ['average']
+    bar_colors = [ACTION_COLORS[a] for a in ACTIONS] + ['#cbd5e1']
+    bar_x = np.arange(len(bar_labels))
+
+    # --- top row: metric curves over the full rollout ---
+    ax_ndms = fig.add_subplot(gs[0, 0])
+    ax_err = fig.add_subplot(gs[0, 1])
+    ax_vel = fig.add_subplot(gs[0, 2])
+
+    avg_err = np.mean([errors[a] for a in ACTIONS], axis=0)
+    avg_vel = np.mean([vel_curves[a] for a in ACTIONS], axis=0)
+    for action in ACTIONS:
+        ax_ndms.plot(tn, ndms[action], color=ACTION_COLORS[action], lw=1.8, label=action)
+        ax_err.plot(t, errors[action], color=ACTION_COLORS[action], lw=1.8, label=action)
+        ax_vel.plot(t, vel_curves[action], color=ACTION_COLORS[action], lw=1.5, label=action)
+    ax_ndms.plot(tn, ndms['average'], color='white', lw=2.3, ls='--', label='average')
+    ax_err.plot(t, avg_err, color='white', lw=2.3, ls='--', label='average')
+    ax_vel.plot(t, avg_vel, color='white', lw=2.3, ls='--', label='average')
+    ax_ndms.axvline(4.0, color=MUTED_HEX, lw=1.0, ls=':')
+
+    _style_metric_ax(ax_ndms, 'NDMS over the rollout (higher is better)', 'Prediction horizon (s)', 'NDMS')
+    _style_metric_ax(ax_err, 'MPJPE over the rollout (mm, lower is better)', 'Prediction horizon (s)', 'Mean joint error (mm)')
+    _style_metric_ax(ax_vel, 'MPJVE over the rollout (mm/s, lower is better)', 'Prediction horizon (s)', 'Velocity error (mm/s)')
+    for ax in (ax_ndms, ax_err, ax_vel):
+        ax.set_xlim(0, max(t[-1], tn[-1]))
+    _add_legend(ax_ndms, 'upper right')
+    _add_legend(ax_err, 'upper left')
+
+    # --- bottom row: bars ---
+    ax_ndms_bar = fig.add_subplot(gs[1, 0])
+    ax_fde_bar = fig.add_subplot(gs[1, 1])
+    ax_ae_bar = fig.add_subplot(gs[1, 2])
+
+    w = 0.38
+    ndms_4 = np.asarray([ndms[a][NDMS_ITEMS[-1]] for a in ACTIONS]
+                        + [ndms['average'][NDMS_ITEMS[-1]]], dtype=float)
+    ndms_full = np.asarray([ndms[a][-1] for a in ACTIONS]
+                           + [ndms['average'][-1]], dtype=float)
+    ax_ndms_bar.bar(bar_x - w / 2, ndms_4, w, color=bar_colors, alpha=0.95)
+    ax_ndms_bar.bar(bar_x + w / 2, ndms_full, w, color=bar_colors, alpha=0.45,
+                    hatch='///', edgecolor=bar_colors)
+    finite_ndms = np.concatenate([ndms_4, ndms_full])
+    finite_ndms = finite_ndms[np.isfinite(finite_ndms)]
+    for x, v in zip(bar_x - w / 2, ndms_4):
+        if np.isfinite(v):
+            ax_ndms_bar.text(x, v + 0.008, f'{v:.3f}', ha='center', va='bottom', color=TEXT_HEX, fontsize=6)
+    for x, v in zip(bar_x + w / 2, ndms_full):
+        if np.isfinite(v):
+            ax_ndms_bar.text(x, v + 0.008, f'{v:.3f}', ha='center', va='bottom', color=TEXT_HEX, fontsize=6)
+    ax_ndms_bar.set_ylim(0, (finite_ndms.max() if len(finite_ndms) else 1.0) * 1.25)
+
+    fde = [summary[a]['fde_mm'] for a in bar_labels]
+    ax_fde_bar.bar(bar_x, fde, 0.6, color=bar_colors)
+    for x, v in zip(bar_x, fde):
+        ax_fde_bar.text(x, v + max(fde) * 0.02, f'{v:.0f}', ha='center', va='bottom', color=TEXT_HEX, fontsize=8)
+    ax_fde_bar.set_ylim(0, max(fde) * 1.18)
+
+    mpjae = [summary[a]['mpjae_mm_per_s2'] for a in bar_labels]
+    ax_ae_bar.bar(bar_x, mpjae, 0.6, color=bar_colors)
+    for x, v in zip(bar_x, mpjae):
+        ax_ae_bar.text(x, v + max(mpjae) * 0.02, f'{v:.0f}', ha='center', va='bottom', color=TEXT_HEX, fontsize=8)
+    ax_ae_bar.set_ylim(0, max(mpjae) * 1.18)
+
+    for ax, title, ylabel in [
+            (ax_ndms_bar, 'NDMS at 4.0 s (solid) and end of rollout (hatched)', 'NDMS'),
+            (ax_fde_bar, 'FDE: error at the final predicted frame (mm)', 'mm'),
+            (ax_ae_bar, 'MPJAE: mean acceleration error (mm/s²)', 'mm/s²')]:
+        _style_metric_ax(ax, title, '', ylabel)
+        ax.set_xticks(bar_x)
+        ax.set_xticklabels(bar_labels, rotation=18, ha='right')
+    fig.suptitle('Long-horizon metrics · Human3.6M S5 · 4 actions × 8 sequences · 280 predicted frames (11.2 s)',
+                 color=TEXT_HEX, fontsize=14, y=0.985)
+    fig.subplots_adjust(top=0.90, bottom=0.10, left=0.055, right=0.985)
+    fig.savefig(path, facecolor=fig.get_facecolor())
+    plt.close(fig)
+    print('wrote', os.path.relpath(path, ROOT))
+
+
+def make_metrics_gif(errors, ndms, path):
+    """Animated chart: NDMS and MPJPE curves with a cursor moving to 11.16 s."""
+    fig, (ax_n, ax_e) = plt.subplots(1, 2, figsize=(11.5, 4.6), dpi=90)
+    fig.patch.set_facecolor(FIG_HEX)
+    t = np.arange(1, N_FUTURE + 1) / DATA_FPS
+    avg_ndms = ndms['average']
+    tn = np.arange(1, len(avg_ndms) + 1) / DATA_FPS
+    avg_err = np.mean([errors[a] for a in ACTIONS], axis=0)
+    ndms_vals = np.concatenate([ndms[a] for a in ACTIONS + ['average']])
+    ndms_lo = max(0.0, float(ndms_vals.min()) - 0.05)
+    ndms_hi = float(ndms_vals.max()) + 0.05
+    err_hi = max(e.max() for e in errors.values()) * 1.08
+    frames = []
+    steps = np.linspace(NDMS_ITEMS[0], len(avg_ndms) - 1, 40).astype(int)
+    for step_i, idx in enumerate(steps):
+        t_cur = (idx + 1) / DATA_FPS
+        ax_n.clear()
+        ax_e.clear()
+        for action in ACTIONS:
+            col = ACTION_COLORS[action]
+            ax_n.plot(tn, ndms[action], color=col, lw=1.2, alpha=0.2)
+            ax_n.plot(tn[:idx + 1], ndms[action][:idx + 1], color=col, lw=1.9)
+            ax_n.scatter([t_cur], [ndms[action][idx]], color=col, s=22, zorder=4)
+            ax_e.plot(t, errors[action], color=col, lw=1.2, alpha=0.2)
+            ax_e.plot(t[:idx + 1], errors[action][:idx + 1], color=col, lw=1.9)
+            ax_e.scatter([t_cur], [errors[action][idx]], color=col, s=22, zorder=4)
+        ax_n.plot(tn, avg_ndms, color='white', lw=1.4, ls='--', alpha=0.25)
+        ax_n.plot(tn[:idx + 1], avg_ndms[:idx + 1], color='white', lw=2.2, ls='--')
+        ax_n.scatter([t_cur], [avg_ndms[idx]], color='white', s=28, zorder=5)
+        ax_e.plot(t, avg_err, color='white', lw=1.4, ls='--', alpha=0.25)
+        ax_e.plot(t[:idx + 1], avg_err[:idx + 1], color='white', lw=2.2, ls='--')
+        ax_e.scatter([t_cur], [avg_err[idx]], color='white', s=28, zorder=5)
+        ax_n.axvline(t_cur, color=ACCENT_HEX, lw=1.2, ls=':')
+        ax_e.axvline(t_cur, color=ACCENT_HEX, lw=1.2, ls=':')
+        _style_metric_ax(ax_n, 'NDMS (higher is better)', 'Prediction horizon (s)', 'NDMS')
+        _style_metric_ax(ax_e, 'MPJPE (mm, lower is better)', 'Prediction horizon (s)', 'Mean joint error (mm)')
+        ax_n.set_xlim(0, t[-1])
+        ax_e.set_xlim(0, t[-1])
+        ax_n.set_ylim(ndms_lo, ndms_hi)
+        ax_e.set_ylim(0, err_hi)
+        fig.suptitle(f'Long-horizon metrics · {t_cur:4.1f} s / {t[-1]:.1f} s · '
+                     f'avg NDMS {avg_ndms[idx]:.3f} · avg MPJPE {avg_err[idx]:.0f} mm',
+                     color=TEXT_HEX, fontsize=11, y=0.98)
+        fig.subplots_adjust(top=0.82, bottom=0.14, left=0.07, right=0.985, wspace=0.2)
+        fig.canvas.draw()
+        rgba = np.asarray(fig.canvas.buffer_rgba())
+        img = Image.fromarray(rgba).convert('RGB')
+        frames.append(img.convert('P', palette=Image.ADAPTIVE, colors=64))
+        if (step_i + 1) % 15 == 0:
+            print(f'  metrics gif frame {step_i + 1}/{len(steps)}', flush=True)
+    plt.close(fig)
+    frames[0].save(path, save_all=True, append_images=frames[1:], duration=150, loop=0, optimize=True)
+    print('wrote', os.path.relpath(path, ROOT))
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     data = load_sequences()
 
-    # --- metrics ---
+    # --- metrics: position, velocity and acceleration errors ---
     errors = {}
     rows = {}
+    summary = {}
+    vel_curves = {}
+    mpjae_vals = {}
     for action in ACTIONS:
         gt, pred = data[action]
         e = compute_errors(gt, pred)
+        vcurve, mpjae = compute_velocity_errors(gt, pred)
         errors[action] = e
+        vel_curves[action] = vcurve
+        mpjae_vals[action] = mpjae
         rows[action] = {f't_{ms}ms': round(float(e[i]), 2) for i, ms in zip(ITEMS, ITEM_MS)}
         rows[action]['mean_280_frames_mm'] = round(float(e.mean()), 3)
         rows[action]['last_frame_mm'] = round(float(e[-1]), 2)
+        summary[action] = {
+            'mpjpe_mm': round(float(e.mean()), 2),
+            'fde_mm': round(float(e[-1]), 2),
+            'mpjve_mm_per_s': round(float(vcurve.mean()), 2),
+            'mpjae_mm_per_s2': round(float(mpjae), 1),
+        }
     avg = np.mean([errors[a] for a in ACTIONS], axis=0)
     rows['average'] = {f't_{ms}ms': round(float(avg[i]), 2) for i, ms in zip(ITEMS, ITEM_MS)}
     rows['average']['mean_280_frames_mm'] = round(float(avg.mean()), 3)
     rows['average']['last_frame_mm'] = round(float(avg[-1]), 2)
+    summary['average'] = {
+        'mpjpe_mm': round(float(avg.mean()), 2),
+        'fde_mm': round(float(avg[-1]), 2),
+        'mpjve_mm_per_s': round(float(np.mean([vel_curves[a] for a in ACTIONS], axis=0).mean()), 2),
+        'mpjae_mm_per_s2': round(float(np.mean([mpjae_vals[a] for a in ACTIONS])), 1),
+    }
 
     # csv
     cols = ['action'] + [f't_{ms}ms' for ms in ITEM_MS] + ['mean_280_frames_mm', 'last_frame_mm']
@@ -536,9 +1022,26 @@ def main():
         print('NDMS (higher is better) at 0.4-4.0 s:')
         for name in ACTIONS + ['average']:
             print(f'  {name:10s}', [round(float(ndms[name][i]), 3) for i in NDMS_ITEMS])
+        print('NDMS at 6.0, 8.0, 10.0 s and end of rollout (~11.16 s):')
+        for name in ACTIONS + ['average']:
+            print(f'  {name:10s}', [round(float(ndms[name][i]), 3) for i in NDMS_LONG_ITEMS])
+        for name in ACTIONS + ['average']:
+            summary[name]['ndms_4s'] = round(float(ndms[name][NDMS_ITEMS[-1]]), 3)
+            summary[name]['ndms_full_horizon'] = round(float(ndms[name][-1]), 3)
     except Exception as exc:
         print('NDMS skipped:', exc)
         ndms = {}
+
+    print('full-rollout summary (280 frames):')
+    for name in ACTIONS + ['average']:
+        print(f'  {name:10s}', summary[name])
+
+    summary_cols = ['mpjpe_mm', 'fde_mm', 'mpjve_mm_per_s', 'mpjae_mm_per_s2',
+                    'ndms_4s', 'ndms_full_horizon']
+    with open(join(OUT_DIR, 'metrics_summary.csv'), 'w') as f:
+        f.write('action,' + ','.join(summary_cols) + '\n')
+        for name in ACTIONS + ['average']:
+            f.write(name + ',' + ','.join(str(summary[name].get(c, '')) for c in summary_cols) + '\n')
 
     payload = {
         'units': 'mm',
@@ -548,25 +1051,51 @@ def main():
         'evaluation_frame_indices': ITEMS.tolist(),
         'evaluation_times_ms': ITEM_MS,
         'results': rows,
+        'full_horizon': {
+            'frames': N_FUTURE,
+            'horizon_s': N_FUTURE / DATA_FPS,
+            'summary': summary,
+        },
     }
     if ndms:
+        ndms_results = {}
+        for name in ACTIONS + ['average']:
+            item = {f't_{ms}ms': round(float(ndms[name][i]), 3)
+                    for i, ms in zip(NDMS_ITEMS, NDMS_MS)}
+            item.update({f't_{ms}ms': round(float(ndms[name][i]), 3)
+                         for i, ms in zip(NDMS_LONG_ITEMS, NDMS_LONG_MS)})
+            ndms_results[name] = item
         payload['ndms'] = {
             'higher_is_better': True,
             'motion_word_frames': NDMS_KERNEL,
             'evaluation_times_ms': NDMS_MS,
-            'results': {
-                name: {f't_{ms}ms': round(float(ndms[name][i]), 3)
-                       for i, ms in zip(NDMS_ITEMS, NDMS_MS)}
-                for name in ACTIONS + ['average']
-            },
+            'long_horizon_times_ms': NDMS_LONG_MS,
+            'results': ndms_results,
+            'full_horizon_mean': {name: round(float(ndms[name][-1]), 3)
+                                  for name in ACTIONS + ['average']},
         }
     with open(join(OUT_DIR, 'metrics.json'), 'w') as f:
         json.dump(payload, f, indent=2)
 
     make_error_plot(errors, join(OUT_DIR, 'error_curves.png'))
+    if ndms:
+        chart_ndms = ndms
+    else:
+        nan_curve = np.full(279, np.nan)
+        chart_ndms = {a: nan_curve for a in ACTIONS + ['average']}
+        for name in ACTIONS + ['average']:
+            summary[name].setdefault('ndms_4s', float('nan'))
+            summary[name].setdefault('ndms_full_horizon', float('nan'))
+        print('NDMS chart bars are empty because NDMS was skipped')
+    make_metrics_chart(errors, vel_curves, chart_ndms, summary,
+                       join(OUT_DIR, 'metrics_chart.png'))
+    if ndms:
+        make_metrics_gif(errors, chart_ndms, join(OUT_DIR, 'metrics.gif'))
     for action in ACTIONS:
         gt, pred = data[action]
         make_action_keyframes(action, gt, pred, join(OUT_DIR, f'{action}_keyframes.png'))
+    make_walking_mesh_gif(data, join(OUT_DIR, 'walking_mesh.gif'))
+    make_walking_mesh_keyframes(data, join(OUT_DIR, 'walking_mesh_keyframes.png'))
 
     video_path = join(OUT_DIR, 'long_term_visualization_1min.mp4')
     print('rendering 1-minute video...', flush=True)

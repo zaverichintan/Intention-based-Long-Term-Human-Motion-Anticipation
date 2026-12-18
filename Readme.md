@@ -37,8 +37,12 @@ Everything in [`output/showcase/`](output/showcase) is produced by `scripts/make
 | [`preview.gif`](output/showcase/preview.gif) | 10-second highlight for the README (10 fps, 5.0–7.5 s of each clip). |
 | [`<action>.gif`](output/showcase) | One 2.5-second GIF per action (discussion, eating, walking, smoking): 5.0–7.5 s of its clip, 10 fps, 600 px wide. |
 | [`<action>_keyframes.png`](output/showcase) | One sheet per action (discussion, eating, walking, smoking): all 8 sequences, ground truth (grey) vs prediction (amber) at +0.5 s, +2 s, +5 s and +10 s. |
+| [`walking_mesh.gif`](output/showcase/walking_mesh.gif) | Walking (sequence 0): 3D capsule body mesh built from the skeleton, with the skeleton drawn on top, ground truth vs prediction. |
+| [`walking_mesh_keyframes.png`](output/showcase/walking_mesh_keyframes.png) | Walking mesh + skeleton keyframes (sequence 0) at +0.5 s, +2 s, +5 s and +10 s, ground truth vs prediction. |
 | [`error_curves.png`](output/showcase/error_curves.png) | Mean per-joint error (mm) over the complete 11.2 s horizon, averaged over the 8 sampled sequences. |
-| [`metrics.csv`](output/showcase/metrics.csv) / [`metrics.json`](output/showcase/metrics.json) | Evaluation numbers; CSV columns are named by time (80–4000 ms); JSON also holds the NDMS scores. |
+| [`metrics.csv`](output/showcase/metrics.csv) / [`metrics_summary.csv`](output/showcase/metrics_summary.csv) / [`metrics.json`](output/showcase/metrics.json) | Evaluation numbers; `metrics.csv` columns are named by time (80–4000 ms); `metrics_summary.csv` holds the full-rollout metrics; JSON holds all numbers including NDMS. |
+| [`metrics_chart.png`](output/showcase/metrics_chart.png) | Dashboard of the full-rollout metrics: NDMS, MPJPE and MPJVE curves plus bar charts for NDMS, FDE and MPJAE. |
+| [`metrics.gif`](output/showcase/metrics.gif) | Animated chart of NDMS and MPJPE with the horizon cursor moving from 0.4 s to 11.2 s. |
 
 ### Evaluation result
 
@@ -57,6 +61,41 @@ Mean error over all 280 predicted frames: **184.1 mm**; error at the last frame 
 These numbers use the 32-joint skeleton rebuilt from the expmap dataset (see [Data](#data)), not the raw Human3.6M 3D positions. The original sample arrays in git history used the raw 3D skeleton and had lower errors (mean 154.4 mm over 280 frames). The arrays in `output/files/.../99/` were overwritten by this expmap run.
 
 ![Error curves over time](output/showcase/error_curves.png)
+
+### Full-rollout metrics (4 actions, 280 frames)
+
+The 1-minute showcase video contains four 15-second clips. Each clip plays the same **280-frame (11.2 s at 25 fps) prediction** from 10 input frames. The model forecasts 11.2 s per sequence; 1 minute is the length of the video. The metrics below cover the complete 280-frame horizon, averaged over the 8 sampled sequences of each action.
+
+| Action | MPJPE / ADE (mm) | FDE (mm) | MPJVE (mm/s) | MPJAE (mm/s²) | NDMS at 4.0 s | NDMS at end (~11.2 s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| discussion | 200.6 | 298.0 | 388.7 | 5062 | 0.289 | 0.260 |
+| eating | 178.2 | 183.9 | 228.4 | 3871 | 0.329 | 0.301 |
+| walking | 183.1 | 225.5 | 457.7 | 5868 | 0.386 | 0.319 |
+| smoking | 174.4 | 206.9 | 335.8 | 4628 | 0.350 | 0.285 |
+| **average** | **184.1** | **228.6** | **352.7** | **4857** | **0.338** | **0.291** |
+
+Metric definitions (all lower is better except NDMS):
+
+- **MPJPE / ADE**: mean per-joint Euclidean position error over all 280 predicted frames (mm).
+- **FDE**: mean per-joint error at the final predicted frame (mm).
+- **MPJVE**: mean per-joint velocity error over the 280 predicted transitions (mm/s).
+- **MPJAE**: mean per-joint acceleration error over the 279 predicted velocity changes (mm/s²).
+- **NDMS**: Normalized Directional Motion Similarity (paper Sec. 4, higher is better), cumulative mean with 8-frame motion words. At 4.0 s it uses 100 motion words; at the end of the rollout it uses 279 motion words (11.16 s). The paper horizon is 4.0 s; the longer column extends it to the full rollout.
+- **average**: mean of the four action values.
+
+The per-action NDMS scores at 6.0, 8.0 and 10.0 s are in [`metrics.json`](output/showcase/metrics.json); the per-frame MPJVE curves are shown in the chart below.
+
+![Long-horizon metrics dashboard](output/showcase/metrics_chart.png)
+
+![NDMS and MPJPE over the prediction horizon](output/showcase/metrics.gif)
+
+### Walking mesh visualization
+
+An additional view for walking: a 3D capsule mesh is generated from the 32-joint skeleton (torso, pelvis, neck, head, arms, hands, legs, feet) and rendered with lighting and depth sorting. The skeleton is drawn over the mesh. The mesh is a procedural capsule mesh from the joint positions, not a scanned or SMPL body mesh.
+
+![Walking mesh + skeleton animation](output/showcase/walking_mesh.gif)
+
+![Walking mesh + skeleton keyframes](output/showcase/walking_mesh_keyframes.png)
 
 ### Comparison with the paper
 
