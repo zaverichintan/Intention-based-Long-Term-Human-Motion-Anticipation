@@ -6,9 +6,10 @@ Inputs (produced by visualize/vis_ourgan.py):
 Outputs (in output/showcase/):
     long_term_visualization_1min.mp4   60 s, 1280x720, 20 fps
     preview.gif                        short highlight for the README
+    <action>.gif                      one GIF per action (discussion, eating, walking, smoking)
     <action>_keyframes.png            one grid per action: 8 sequences, ground truth vs prediction
     error_curves.png                   error over the prediction horizon
-    metrics.csv / metrics.json         evaluation numbers
+    metrics.csv / metrics.json         evaluation numbers (incl. NDMS, the paper's main metric)
 
 Run from the repository root:
     python scripts/make_visualization.py
@@ -33,6 +34,9 @@ ACTIONS = ['discussion', 'eating', 'walking', 'smoking']
 ITEMS = np.array([1, 3, 7, 9, 13, 15, 17, 24, 49, 74, 99])
 N_SEQUENCES = 8
 ITEM_MS = [int(round((i + 1) * 1000.0 / 25.0)) for i in ITEMS]  # 80, 160, ..., 4000 ms
+NDMS_ITEMS = list(range(9, 100, 10))  # 0.4, 0.8, ..., 4.0 s
+NDMS_MS = [int(round((i + 1) * 1000.0 / 25.0)) for i in NDMS_ITEMS]  # 400, 800, ..., 4000 ms
+NDMS_KERNEL = 8  # motion-word length in frames at 25 fps (paper Sec. 4)
 SEQ_INDEX = 0
 DATA_FPS = 25.0
 VIDEO_FPS = 20
@@ -452,6 +456,48 @@ def make_error_plot(errors, path):
     print('wrote', os.path.relpath(path, ROOT))
 
 
+def compute_ndms(action, gt, pred):
+    """Normalized Directional Motion Similarity (paper Sec. 4, higher is better).
+
+    Motion words of length 8 start with the last 7 observed frames. Each word is
+    matched to its nearest neighbour in a database built from the test sequences
+    of the same action. Returns the cumulative mean score per predicted frame.
+    Needs the `mocap` package and the Human3.6M S5 data.
+    """
+    import sys
+    if ROOT not in sys.path:
+        sys.path.insert(0, ROOT)
+    import mocap.datasets.h36m as H36M
+    import mocap_metric.math.distances as DIST
+    from mocap_metric.database import Database, USEFUL_JOINTS_H36M
+
+    ds = H36M.H36M_FixedSkeletonFromRotation(
+        actions=[action], remove_global_Rt=True, actors=['S5'])
+    db = Database(ds, framerate=int(DATA_FPS), kernel_size=NDMS_KERNEL, mirror=True,
+                  use_velocity=False, distance_function=DIST.directional_distance,
+                  useful_joints=USEFUL_JOINTS_H36M)
+    scores = []
+    for i in range(pred.shape[0]):
+        full = np.concatenate([gt[i, :N_INPUT], pred[i]], axis=0).astype(np.float32)
+        d, _ = db.rolling_query(full[N_INPUT - (NDMS_KERNEL - 1):])
+        d = np.asarray(d, dtype=np.float64)
+        scores.append(np.cumsum(d) / np.arange(1, len(d) + 1))
+    return np.mean(scores, axis=0)
+
+
+def make_action_gif(video_path, action_index, gif_path):
+    """2.5 s GIF for one action: 5.0-7.5 s of its 15 s clip, 10 fps, 600 px wide."""
+    start = action_index * SECONDS_PER_ACTION + 5.0
+    filt = (f'[0:v]trim=start={start}:duration=2.5,setpts=PTS-STARTPTS,fps=10,'
+            'scale=600:-1:flags=lanczos,split[s0][s1];'
+            '[s0]palettegen=max_colors=160:stats_mode=diff[p];'
+            '[s1][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle[out]')
+    cmd = ['ffmpeg', '-y', '-loglevel', 'error', '-i', video_path,
+           '-filter_complex', filt, '-map', '[out]', '-loop', '0', gif_path]
+    subprocess.run(cmd, check=True)
+    print('wrote', os.path.relpath(gif_path, ROOT))
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     data = load_sequences()
@@ -477,18 +523,45 @@ def main():
         f.write(','.join(cols) + '\n')
         for name in ACTIONS + ['average']:
             f.write(','.join([name] + [str(rows[name][c]) for c in cols[1:]]) + '\n')
-    with open(join(OUT_DIR, 'metrics.json'), 'w') as f:
-        json.dump({
-            'units': 'mm',
-            'sequence_selection': 'mean over 8 sampled S5 sequences per action',
-            'sequence_index_visualized': SEQ_INDEX,
-            'data_fps': DATA_FPS,
-            'evaluation_frame_indices': ITEMS.tolist(),
-            'evaluation_times_ms': ITEM_MS,
-            'results': rows,
-        }, f, indent=2)
     print('average error at key frames (mm):', [round(float(avg[i]), 1) for i in ITEMS])
     print('average error over all 280 frames (mm):', round(float(avg.mean()), 2))
+
+    # --- NDMS, the paper's main metric (optional: needs mocap + H36M S5 data) ---
+    ndms = {}
+    try:
+        for action in ACTIONS:
+            gt, pred = data[action]
+            ndms[action] = compute_ndms(action, gt, pred)
+        ndms['average'] = np.mean([ndms[a] for a in ACTIONS], axis=0)
+        print('NDMS (higher is better) at 0.4-4.0 s:')
+        for name in ACTIONS + ['average']:
+            print(f'  {name:10s}', [round(float(ndms[name][i]), 3) for i in NDMS_ITEMS])
+    except Exception as exc:
+        print('NDMS skipped:', exc)
+        ndms = {}
+
+    payload = {
+        'units': 'mm',
+        'sequence_selection': 'mean over 8 sampled S5 sequences per action',
+        'sequence_index_visualized': SEQ_INDEX,
+        'data_fps': DATA_FPS,
+        'evaluation_frame_indices': ITEMS.tolist(),
+        'evaluation_times_ms': ITEM_MS,
+        'results': rows,
+    }
+    if ndms:
+        payload['ndms'] = {
+            'higher_is_better': True,
+            'motion_word_frames': NDMS_KERNEL,
+            'evaluation_times_ms': NDMS_MS,
+            'results': {
+                name: {f't_{ms}ms': round(float(ndms[name][i]), 3)
+                       for i, ms in zip(NDMS_ITEMS, NDMS_MS)}
+                for name in ACTIONS + ['average']
+            },
+        }
+    with open(join(OUT_DIR, 'metrics.json'), 'w') as f:
+        json.dump(payload, f, indent=2)
 
     make_error_plot(errors, join(OUT_DIR, 'error_curves.png'))
     for action in ACTIONS:
@@ -499,6 +572,8 @@ def main():
     print('rendering 1-minute video...', flush=True)
     make_video(data, video_path)
     make_preview_gif(video_path, join(OUT_DIR, 'preview.gif'))
+    for ai, action in enumerate(ACTIONS):
+        make_action_gif(video_path, ai, join(OUT_DIR, f'{action}.gif'))
 
 
 if __name__ == '__main__':

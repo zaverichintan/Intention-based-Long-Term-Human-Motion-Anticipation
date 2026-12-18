@@ -12,6 +12,14 @@ Given a short motion prefix (10 frames, 0.4 s), the model forecasts a *future ac
 </p>
 
 <p align="center">
+  <img src="output/showcase/discussion.gif" width="49%" alt="Discussion: ground truth vs prediction animation">
+  <img src="output/showcase/eating.gif" width="49%" alt="Eating: ground truth vs prediction animation">
+  <br>
+  <img src="output/showcase/walking.gif" width="49%" alt="Walking: ground truth vs prediction animation">
+  <img src="output/showcase/smoking.gif" width="49%" alt="Smoking: ground truth vs prediction animation">
+</p>
+
+<p align="center">
   <a href="output/showcase/long_term_visualization_1min.mp4">
     <img src="output/showcase/preview.gif" width="720" alt="Long-term motion anticipation preview (click for the 1-minute video)">
   </a>
@@ -27,9 +35,10 @@ Everything in [`output/showcase/`](output/showcase) is produced by `scripts/make
 | --- | --- |
 | [`long_term_visualization_1min.mp4`](output/showcase/long_term_visualization_1min.mp4) | 60-second side-by-side rollout: ground truth vs prediction for discussion, eating, walking and smoking (15 s per clip). |
 | [`preview.gif`](output/showcase/preview.gif) | 10-second highlight for the README (10 fps, 5.0–7.5 s of each clip). |
+| [`<action>.gif`](output/showcase) | One 2.5-second GIF per action (discussion, eating, walking, smoking): 5.0–7.5 s of its clip, 10 fps, 600 px wide. |
 | [`<action>_keyframes.png`](output/showcase) | One sheet per action (discussion, eating, walking, smoking): all 8 sequences, ground truth (grey) vs prediction (amber) at +0.5 s, +2 s, +5 s and +10 s. |
 | [`error_curves.png`](output/showcase/error_curves.png) | Mean per-joint error (mm) over the complete 11.2 s horizon, averaged over the 8 sampled sequences. |
-| [`metrics.csv`](output/showcase/metrics.csv) / [`metrics.json`](output/showcase/metrics.json) | Evaluation numbers; CSV columns are named by time (80–4000 ms). |
+| [`metrics.csv`](output/showcase/metrics.csv) / [`metrics.json`](output/showcase/metrics.json) | Evaluation numbers; CSV columns are named by time (80–4000 ms); JSON also holds the NDMS scores. |
 
 ### Evaluation result
 
@@ -48,6 +57,36 @@ Mean error over all 280 predicted frames: **184.1 mm**; error at the last frame 
 These numbers use the 32-joint skeleton rebuilt from the expmap dataset (see [Data](#data)), not the raw Human3.6M 3D positions. The original sample arrays in git history used the raw 3D skeleton and had lower errors (mean 154.4 mm over 280 frames). The arrays in `output/files/.../99/` were overwritten by this expmap run.
 
 ![Error curves over time](output/showcase/error_curves.png)
+
+### Comparison with the paper
+
+The paper (Tanke et al., 3DV 2021) evaluates long-term anticipation on Human3.6M with **NDMS** (higher is better, Table 2), **NPSS** (lower is better, Table 1), a user study (Table 4) and diversity (Table 5). It does **not** report Euclidean position error in mm on Human3.6M, so the mm table above has no direct paper counterpart.
+
+Paper values for our four actions:
+
+| Metric | walking | eating | smoking | discussion | average |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| NPSS, 2–4 s (Table 1, lower is better) | 0.367 | 0.621 | 0.363 | 0.795 | 0.536 |
+| NDMS, 4.0 s (Table 2, higher is better) | 0.603 | 0.534 | 0.417 | 0.449 | 0.465 |
+| User study, 4 s realistic score (Table 4) | 0.938 | 0.792 | 0.633 | 0.714 | — |
+| Mean angular error, 80–560 ms (supplement Table 3) | 0.23–0.89 | 0.17–1.02 | 0.29–0.83 | 0.27–1.31 | — |
+
+NDMS on the saved predictions in this repository, computed with the repo's `mocap_metric` code (motion words of 8 frames, database = Human3.6M S5 test sequences of the same action, cumulative mean score at 25 fps up to each time):
+
+| Action | Source | 0.4 s | 0.8 s | 1.2 s | 1.6 s | 2.0 s | 2.4 s | 2.8 s | 3.2 s | 3.6 s | 4.0 s |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| walking | paper | 0.902 | 0.647 | 0.619 | 0.630 | 0.586 | 0.592 | 0.574 | 0.604 | 0.577 | 0.603 |
+| walking | this repo | 0.542 | 0.490 | 0.463 | 0.453 | 0.438 | 0.428 | 0.414 | 0.406 | 0.394 | 0.386 |
+| eating | paper | 0.878 | 0.625 | 0.530 | 0.560 | 0.520 | 0.521 | 0.531 | 0.525 | 0.546 | 0.534 |
+| eating | this repo | 0.346 | 0.317 | 0.316 | 0.318 | 0.320 | 0.326 | 0.324 | 0.325 | 0.329 | 0.329 |
+| smoking | paper | 0.800 | 0.474 | 0.456 | 0.412 | 0.446 | 0.477 | 0.452 | 0.433 | 0.445 | 0.417 |
+| smoking | this repo | 0.456 | 0.402 | 0.384 | 0.388 | 0.383 | 0.380 | 0.373 | 0.362 | 0.353 | 0.350 |
+| discussion | paper | 0.838 | 0.503 | 0.497 | 0.466 | 0.474 | 0.467 | 0.492 | 0.498 | 0.463 | 0.449 |
+| discussion | this repo | 0.347 | 0.336 | 0.323 | 0.321 | 0.319 | 0.307 | 0.301 | 0.296 | 0.292 | 0.289 |
+| average | paper | 0.826 | 0.531 | 0.507 | 0.491 | 0.484 | 0.478 | 0.474 | 0.477 | 0.467 | 0.465 |
+| average | this repo | 0.423 | 0.386 | 0.372 | 0.370 | 0.365 | 0.360 | 0.353 | 0.347 | 0.342 | 0.338 |
+
+The trend matches the paper: walking gets the highest NDMS and the score falls with the horizon. The absolute values are lower than in the paper. The paper reports the mean over 50 samples for one input sequence, while here each of the 8 sampled sequences has one prediction. The saved arrays also use the 32-joint skeleton rebuilt from the expmap data (see [Data](#data)) and include the data loader's input noise, not the original Human3.6M arrays. NPSS, the user study and the angular error need data or protocols that are not part of this repository, so they are not recomputed here.
 
 ## Repository layout
 
