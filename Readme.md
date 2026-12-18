@@ -276,6 +276,8 @@ python scripts/quick_inference.py --noise-seed 0
 
 ### Browser app (ONNX Runtime Web)
 
+Live demo: [https://zaverichintan.github.io/Intention-based-Long-Term-Human-Motion-Anticipation/](https://zaverichintan.github.io/Intention-based-Long-Term-Human-Motion-Anticipation/).
+
 `web/` is a standalone static browser application with no build step. It uses plain HTML, CSS and JavaScript modules. It loads `long_term_predictor.onnx` and `label_forecaster.onnx` in the browser, runs inference locally with ONNX Runtime Web (WASM, no server) and renders the 280-frame prediction as a 3D skeleton. The user selects an input motion sample, paints action labels on the 300-frame timeline, and edits trigger a new prediction. `Auto labels` fills the timeline with the label forecaster output.
 
 All runtime files are local in `web/`: three.js in `web/vendor/three/`, ONNX Runtime Web in `web/vendor/ort/`, models in `web/models/`, and sample data in `web/data/samples.json`. The sample inputs are generated from the bundled Human3.6M arrays with `python web/scripts/prepare_data.py`.
@@ -292,11 +294,12 @@ Serve it over HTTP (not `file://`) so ES modules, the Web Worker and model downl
 
 #### GitHub Pages
 
-The workflow `.github/workflows/pages.yml` publishes the contents of `web/` when you push to `master` or `main`. To turn it on, push the repository to GitHub, open **Settings → Pages**, and set **Build and deployment → Source** to **GitHub Actions**. The site will be available at `https://<user>.github.io/<repo>/`. All paths are relative, so the app works from a project subpath.
+The workflow `.github/workflows/pages.yml` publishes the contents of `web/` when you push to `master` or `main`. To turn it on, push the repository to GitHub, open **Settings → Pages**, and set **Build and deployment → Source** to **GitHub Actions**. The site is available at [https://zaverichintan.github.io/Intention-based-Long-Term-Human-Motion-Anticipation/](https://zaverichintan.github.io/Intention-based-Long-Term-Human-Motion-Anticipation/). All paths are relative, so the app works from a project subpath.
 
 You can also use any other static host and publish the `web/` folder directly.
 
 Notes:
+- The first load downloads about 44 MB of local model and runtime files (ONNX models, ONNX Runtime Web WASM and Three.js).
 - One 280-frame rollout takes about 1–3 s in the browser (single-threaded WASM, after model loading).
 - The 8 timeline labels are the model's learned lower-body motion clusters, not action names. Palette names are rough hints from Human3.6M action labels.
 - The app sends no motion data to a server; all inference runs in the browser.
