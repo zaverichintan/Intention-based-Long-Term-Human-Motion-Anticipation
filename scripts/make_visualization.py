@@ -11,7 +11,8 @@ Outputs (in output/showcase/):
     error_curves.png                   error over the prediction horizon
     metrics_chart.png                  dashboard: NDMS, MPJPE, MPJVE curves + bar charts
     metrics.gif                        animated NDMS and MPJPE curves over the horizon
-    walking_mesh.gif                   walking with a 3D body mesh over the skeleton
+    walking_mesh.gif                   2.5 s preview: walking with a 3D body mesh over the skeleton
+    walking_mesh_1min.mp4              60 s walking mesh + skeleton video (4 sequences × 15 s)
     walking_mesh_keyframes.png         walking mesh + skeleton keyframes (GT vs prediction)
     metrics.csv / metrics_summary.csv / metrics.json
                                         evaluation numbers (incl. NDMS and full-rollout metrics)
@@ -454,10 +455,19 @@ def draw_mesh(draw, pose, azim, elev, scale, cx, cy, color_rgb, s=SS):
     nn = np.linalg.norm(n, axis=1, keepdims=True)
     nn[nn < 1e-9] = 1.0
     n = n / nn
+    az = math.radians(azim)
+    el = math.radians(elev)
+    cam_dir = np.array([math.sin(az) * math.cos(el),
+                        math.cos(az) * math.cos(el),
+                        math.sin(el)], dtype=np.float32)
+    # triangle winding gives inward normals; keep faces that point to the camera
+    visible = (n @ cam_dir) < 0
     shade = 0.42 + 0.58 * np.abs(n @ MESH_LIGHT)
     order = np.argsort(depth.mean(axis=1))
     base = np.asarray(color_rgb, dtype=np.float32)
     for k in order:
+        if not visible[k]:
+            continue
         col = np.clip(base * shade[k], 0, 255).astype(int)
         draw.polygon([(float(px[k, 0]), float(py[k, 0])),
                       (float(px[k, 1]), float(py[k, 1])),
@@ -499,6 +509,17 @@ def _floor_rings(draw, azim, elev, scale, cx, cy, s=SS):
         pts = project(ring, azim, elev, scale, cx, cy)
         draw.line([(float(p[0] * s), float(p[1] * s)) for p in pts],
                   fill=FLOOR, width=int(1.6 * s), joint='curve')
+
+
+def draw_mesh_pair(draw, gt_pose, pred_pose, azim, elev, scale, cx_gt, cx_pred, cy,
+                   gt_color=MESH_GT_RGB, pred_color=MESH_PRED_RGB):
+    """Ground-truth and prediction mesh + skeleton in two side-by-side panels."""
+    _floor_rings(draw, azim, elev, scale, cx_gt, cy)
+    _floor_rings(draw, azim, elev, scale, cx_pred, cy)
+    draw_mesh(draw, gt_pose, azim, elev, scale, cx_gt, cy, gt_color)
+    draw_mesh(draw, pred_pose, azim, elev, scale, cx_pred, cy, pred_color)
+    draw_skeleton_overlay(draw, gt_pose, azim, elev, scale, cx_gt, cy)
+    draw_skeleton_overlay(draw, pred_pose, azim, elev, scale, cx_pred, cy)
 
 
 def make_walking_mesh_gif(data, path):
@@ -547,12 +568,7 @@ def make_walking_mesh_gif(data, path):
         scale = 208.0
         img = base.copy()
         draw = ImageDraw.Draw(img)
-        _floor_rings(draw, azim, elev, scale, 259, 300)
-        _floor_rings(draw, azim, elev, scale, 741, 300)
-        draw_mesh(draw, gt_pose, azim, elev, scale, 259, 300, MESH_GT_RGB)
-        draw_mesh(draw, pred_pose, azim, elev, scale, 741, 300, MESH_PRED_RGB)
-        draw_skeleton_overlay(draw, gt_pose, azim, elev, scale, 259, 300)
-        draw_skeleton_overlay(draw, pred_pose, azim, elev, scale, 741, 300)
+        draw_mesh_pair(draw, gt_pose, pred_pose, azim, elev, scale, 259, 741, 300)
         step = motion_f - N_INPUT + 1
         ahead_s = step / DATA_FPS
         txt(draw, (54, 474), f'Frame {motion_f + 1}', fonts['small'], MUTED)
@@ -564,6 +580,94 @@ def make_walking_mesh_gif(data, path):
         frame = img.resize((mw, mh), RESAMPLE_LANCZOS)
         frames.append(frame.convert('P', palette=Image.ADAPTIVE, colors=96))
     frames[0].save(path, save_all=True, append_images=frames[1:], duration=100, loop=0, optimize=True)
+    print('wrote', os.path.relpath(path, ROOT))
+
+
+def make_walking_mesh_video(data, path):
+    """60 s walking mesh video: 4 sequences × 15 s, GT vs prediction, 20 fps."""
+    gt, pred = data['walking']
+    n_seq = 4
+    frames_per_seq = int(VIDEO_FPS * SECONDS_PER_ACTION)  # 300
+    fonts = {
+        'title': font('DejaVuSans-Bold.ttf', 25),
+        'sub': font('DejaVuSans.ttf', 12),
+        'panel': font('DejaVuSans-Bold.ttf', 16),
+        'badge': font('DejaVuSans-Bold.ttf', 13),
+        'pill': font('DejaVuSans-Bold.ttf', 10),
+        'time': font('DejaVuSans.ttf', 13),
+        'small': font('DejaVuSans.ttf', 10),
+        'action': font('DejaVuSans-Bold.ttf', 20),
+    }
+    base = gradient_base(W, H)
+    d0 = ImageDraw.Draw(base)
+
+    def txt(d, xy, text, f, fill, anchor='la'):
+        text_anchor(d, (xy[0] * SS, xy[1] * SS), text, f, fill, anchor)
+
+    txt(d0, (40, 28), 'Walking · 3D body mesh over the skeleton', fonts['title'], TEXT)
+    txt(d0, (42, 62), '10 input frames → 280 predicted frames (11.2 s) per sequence · 4 walking sequences × 15 s video · Human3.6M S5 · 20 fps',
+        fonts['sub'], MUTED)
+    for x0, x1 in [(40, 620), (660, 1240)]:
+        rrect(d0, [x0 * SS, 98 * SS, x1 * SS, 626 * SS], 16 * SS,
+              fill=PANEL_BG, outline=PANEL_BORDER, width=2 * SS)
+    txt(d0, (42, 694), 'Tanke, Zaveri, Gall · Intention-based Long-Term Human Motion Anticipation · 3DV 2021',
+        fonts['small'], (110, 126, 156))
+
+    pipe = subprocess.Popen([
+        'ffmpeg', '-y', '-loglevel', 'error',
+        '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(VIDEO_FPS), '-i', '-',
+        '-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-pix_fmt', 'yuv420p',
+        '-movflags', '+faststart', path,
+    ], stdin=subprocess.PIPE)
+
+    frame_idx = 0
+    for si in range(n_seq):
+        gt_seq = gt[si].reshape(-1, 32, 3)
+        pred_seq = pred[si].reshape(-1, 32, 3)
+        static = base.copy()
+        ds = ImageDraw.Draw(static)
+        txt(ds, (1240, 34), f'CLIP {si + 1} / {n_seq}', fonts['badge'], ACCENT, anchor='ra')
+        txt(ds, (1240, 58), f'WALKING · SEQ {si}', fonts['action'], TEXT, anchor='ra')
+        txt(ds, (64, 116), 'GROUND TRUTH', fonts['panel'], COL_LEFT)
+        txt(ds, (684, 116), 'PREDICTION (OURS)', fonts['panel'], ACCENT)
+        txt(ds, (598, 121), '3D mesh + skeleton', fonts['small'], MUTED, anchor='ra')
+        txt(ds, (1218, 121), '3D mesh + skeleton', fonts['small'], MUTED, anchor='ra')
+        rrect(ds, [40 * SS, 646 * SS, 1240 * SS, 652 * SS], 3 * SS, fill=(27, 39, 66))
+
+        for f in range(frames_per_seq):
+            motion_f = min(f, N_MOTION - 1)
+            u = f / max(1, frames_per_seq - 1)
+            azim = -28.0 + 56.0 * u
+            elev = 10.0
+            scale = 230.0
+            img = static.copy()
+            draw = ImageDraw.Draw(img)
+            if motion_f < N_INPUT:
+                pose = gt_seq[motion_f]
+                draw_mesh_pair(draw, pose, pose, azim, elev, scale, 330, 950, 388,
+                               INPUT_BLUE, INPUT_BLUE)
+                status = f'Input conditioning · frame {motion_f + 1}/{N_INPUT}'
+            else:
+                step = motion_f - N_INPUT
+                gt_pose = gt_seq[motion_f]
+                pred_pose = pred_seq[step]
+                draw_mesh_pair(draw, gt_pose, pred_pose, azim, elev, scale, 330, 950, 388)
+                status = f'Future frame {step + 1:03d}/{N_FUTURE} · {(step + 1) / DATA_FPS:4.1f} s ahead'
+            prog = f / max(1, frames_per_seq - 1)
+            fill_x = 40 + (1240 - 40) * prog
+            rrect(draw, [40 * SS, 646 * SS, max(46.0, fill_x) * SS, 652 * SS], 3 * SS, fill=ACCENT)
+            txt(draw, (40, 666), status, fonts['time'], TEXT)
+            txt(draw, (1240, 666), f'Clip time {f / VIDEO_FPS:4.1f} s / {SECONDS_PER_ACTION:.0f} s',
+                fonts['time'], MUTED, anchor='ra')
+            frame = img.resize((W, H), RESAMPLE_LANCZOS)
+            pipe.stdin.write(frame.tobytes())
+            frame_idx += 1
+            if frame_idx % 100 == 0:
+                print(f'  rendered mesh frame {frame_idx}/{frames_per_seq * n_seq}', flush=True)
+
+    pipe.stdin.close()
+    rc = pipe.wait()
+    assert rc == 0, f'ffmpeg failed with exit code {rc}'
     print('wrote', os.path.relpath(path, ROOT))
 
 
@@ -1095,6 +1199,7 @@ def main():
         gt, pred = data[action]
         make_action_keyframes(action, gt, pred, join(OUT_DIR, f'{action}_keyframes.png'))
     make_walking_mesh_gif(data, join(OUT_DIR, 'walking_mesh.gif'))
+    make_walking_mesh_video(data, join(OUT_DIR, 'walking_mesh_1min.mp4'))
     make_walking_mesh_keyframes(data, join(OUT_DIR, 'walking_mesh_keyframes.png'))
 
     video_path = join(OUT_DIR, 'long_term_visualization_1min.mp4')

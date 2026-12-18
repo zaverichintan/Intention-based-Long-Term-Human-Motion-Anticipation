@@ -37,7 +37,8 @@ Everything in [`output/showcase/`](output/showcase) is produced by `scripts/make
 | [`preview.gif`](output/showcase/preview.gif) | 10-second highlight for the README (10 fps, 5.0–7.5 s of each clip). |
 | [`<action>.gif`](output/showcase) | One 2.5-second GIF per action (discussion, eating, walking, smoking): 5.0–7.5 s of its clip, 10 fps, 600 px wide. |
 | [`<action>_keyframes.png`](output/showcase) | One sheet per action (discussion, eating, walking, smoking): all 8 sequences, ground truth (grey) vs prediction (amber) at +0.5 s, +2 s, +5 s and +10 s. |
-| [`walking_mesh.gif`](output/showcase/walking_mesh.gif) | Walking (sequence 0): 3D capsule body mesh built from the skeleton, with the skeleton drawn on top, ground truth vs prediction. |
+| [`walking_mesh_1min.mp4`](output/showcase/walking_mesh_1min.mp4) | 60-second walking mesh + skeleton video: 4 walking sequences × 15 s, ground truth vs prediction (1280×720, 20 fps). |
+| [`walking_mesh.gif`](output/showcase/walking_mesh.gif) | 2.5-second preview of the walking mesh video (sequence 0): 3D capsule body mesh built from the skeleton, with the skeleton drawn on top. |
 | [`walking_mesh_keyframes.png`](output/showcase/walking_mesh_keyframes.png) | Walking mesh + skeleton keyframes (sequence 0) at +0.5 s, +2 s, +5 s and +10 s, ground truth vs prediction. |
 | [`error_curves.png`](output/showcase/error_curves.png) | Mean per-joint error (mm) over the complete 11.2 s horizon, averaged over the 8 sampled sequences. |
 | [`metrics.csv`](output/showcase/metrics.csv) / [`metrics_summary.csv`](output/showcase/metrics_summary.csv) / [`metrics.json`](output/showcase/metrics.json) | Evaluation numbers; `metrics.csv` columns are named by time (80–4000 ms); `metrics_summary.csv` holds the full-rollout metrics; JSON holds all numbers including NDMS. |
@@ -93,7 +94,15 @@ The per-action NDMS scores at 6.0, 8.0 and 10.0 s are in [`metrics.json`](output
 
 An additional view for walking: a 3D capsule mesh is generated from the 32-joint skeleton (torso, pelvis, neck, head, arms, hands, legs, feet) and rendered with lighting and depth sorting. The skeleton is drawn over the mesh. The mesh is a procedural capsule mesh from the joint positions, not a scanned or SMPL body mesh.
 
-![Walking mesh + skeleton animation](output/showcase/walking_mesh.gif)
+The 1-minute video shows 4 walking sequences, 15 s each (60 s total). For each sequence, the model uses 10 input frames and predicts 280 frames (11.2 s). The 1 minute is the video length, not the forecast horizon.
+
+<p align="center">
+  <a href="output/showcase/walking_mesh_1min.mp4">
+    <img src="output/showcase/walking_mesh.gif" width="720" alt="Walking mesh preview (click for the 1-minute video)">
+  </a>
+  <br>
+  <em>Click the preview to open the <a href="output/showcase/walking_mesh_1min.mp4">1-minute walking mesh video</a> (1280×720, 20 fps, 4 sequences × 15 s).</em>
+</p>
 
 ![Walking mesh + skeleton keyframes](output/showcase/walking_mesh_keyframes.png)
 
